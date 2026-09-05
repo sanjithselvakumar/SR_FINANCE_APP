@@ -89,4 +89,99 @@ export const logoutApi = async () => {
   }
 };
 
+export const getProfileApi = async () => {
+  const res = await api.get(getEndpoint('profile'));
+  return res.data;
+};
+
+export const getCustomersApi = async (params = {}) => {
+  const res = await api.get(getEndpoint('customers'), { params });
+  return res.data;
+};
+
+export const createCustomerApi = async (customerData: any) => {
+  const res = await api.post(postEndpoint('customers'), customerData);
+  return res.data;
+};
+
+export const updateCustomerApi = async (customerData: any) => {
+  const res = await api.post(postEndpoint('customers'), { action: 'update', ...customerData });
+  return res.data;
+};
+
+export const deleteCustomerApi = async (id: any, customerId: any) => {
+  const res = await api.post(postEndpoint('customers'), { action: 'deactivate', id, customerId });
+  return res.data;
+};
+
+export const getCollectionsApi = async (params = {}) => {
+  const res = await api.get(getEndpoint('collections'), { params });
+  return res.data;
+};
+
+export const createCollectionApi = async (collectionData: any) => {
+  const res = await api.post(postEndpoint('collections'), collectionData);
+  return res.data;
+};
+
+export const updateCollectionApi = async (collectionData: any) => {
+  const res = await api.post(postEndpoint('collections'), { action: 'update', ...collectionData });
+  return res.data;
+};
+
+export const deleteCollectionApi = async (id: any, collectionId: any) => {
+  const res = await api.post(postEndpoint('collections'), { action: 'delete', id, collectionId });
+  return res.data;
+};
+
+export const getEmployeesApi = async (params = {}) => {
+  const res = await api.get(getEndpoint('employees'), { params });
+  return res.data;
+};
+
+export const createEmployeeApi = async (employeeData: any) => {
+  const res = await api.post(postEndpoint('employees'), employeeData);
+  return res.data;
+};
+
+export const updateEmployeeApi = async (employeeData: any) => {
+  const res = await api.post(postEndpoint('employees'), { action: 'update', ...employeeData });
+  return res.data;
+};
+
+export const getLoansApi = async (params = {}) => {
+  const res = await api.get(getEndpoint('loans'), { params });
+  return res.data;
+};
+
+export const createLoanApi = async (loanData: any) => {
+  const res = await api.post(postEndpoint('loans'), loanData);
+  return res.data;
+};
+
+export const getChangeRequestsApi = async (params = {}) => {
+  const res = await api.get(getEndpoint('change_requests'), { params });
+  return res.data;
+};
+
+export const createChangeRequestApi = async (requestData: any) => {
+  const res = await api.post(postEndpoint('change_requests'), requestData);
+  return res.data;
+};
+
+export const approveChangeRequestApi = async (requestId: any) => {
+  const res = await api.post(postEndpoint('approve_request'), { requestId });
+  return res.data;
+};
+
+export const rejectChangeRequestApi = async (requestId: any) => {
+  const res = await api.post(postEndpoint('reject_request'), { requestId });
+  return res.data;
+};
+
+export const getDashboardApi = async (params = {}) => {
+  const res = await api.get(getEndpoint('dashboard'), { params });
+  return res.data;
+};
+
 export default api;

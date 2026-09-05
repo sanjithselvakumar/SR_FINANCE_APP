@@ -38,10 +38,14 @@ function RootLayoutNav() {
   );
 }
 
+import { FinanceProvider } from '@/context/FinanceContext';
+
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootLayoutNav />
+      <FinanceProvider>
+        <RootLayoutNav />
+      </FinanceProvider>
     </AuthProvider>
   );
 }
