@@ -1,7 +1,7 @@
 import axios from 'axios';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from '@/utils/storage';
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL;
+const API_BASE_URL = 'http://10.214.32.3/SR_FINANCE_WEB_BE';
 
 if (!API_BASE_URL) {
   console.warn("EXPO_PUBLIC_API_URL is not set in .env");
@@ -12,6 +12,7 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
+    'Bypass-Tunnel-Reminder': 'true', // Added to bypass localtunnel warning page
   },
   timeout: 10000,
   withCredentials: true,
@@ -146,6 +147,16 @@ export const createEmployeeApi = async (employeeData: any) => {
 
 export const updateEmployeeApi = async (employeeData: any) => {
   const res = await api.post(postEndpoint('employees'), { action: 'update', ...employeeData });
+  return res.data;
+};
+
+export const deleteEmployeeApi = async (id: any, employeeId: any) => {
+  const res = await api.post(postEndpoint('employees'), { action: 'delete', id, employeeId });
+  return res.data;
+};
+
+export const toggleEmployeeStatusApi = async (id: any, employeeId: any) => {
+  const res = await api.post(postEndpoint('employees'), { action: 'toggle_status', id, employeeId });
   return res.data;
 };
 

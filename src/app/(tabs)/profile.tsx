@@ -1,12 +1,34 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Platform, Image, Modal, TextInput } from 'react-native';
 import { useAuth } from '@/context/AuthContext';
-import { MaterialIcons, FontAwesome5 } from '@expo/vector-icons';
+import { useFinance } from '@/context/FinanceContext';
+import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
 export default function ProfileScreen() {
   const { user, logoutSession } = useAuth();
+  const { settings, setSettings } = useFinance();
   const router = useRouter();
+
+  const [isSettingsModalVisible, setIsSettingsModalVisible] = useState(false);
+  const [editCompanyName, setEditCompanyName] = useState(settings?.companyName || 'SR Finance');
+  const [editBaseLocation, setEditBaseLocation] = useState(settings?.baseLocation || 'Kumbakonam');
+  const [editInterestRate, setEditInterestRate] = useState(String(settings?.defaultInterestRate || 10));
+
+  const handleSaveSettings = () => {
+    setSettings({
+      ...settings,
+      companyName: editCompanyName,
+      baseLocation: editBaseLocation,
+      defaultInterestRate: Number(editInterestRate) || 10
+    });
+    setIsSettingsModalVisible(false);
+    Alert.alert('Success', 'Company settings updated successfully!');
+  };
+
+  const handleExportData = () => {
+    Alert.alert('Export Data', 'Generating complete database backup (CSVs)...\n\nThis feature is coming soon!');
+  };
 
   const handleLogout = () => {
     Alert.alert('Logout', 'Are you sure you want to logout?', [
@@ -15,62 +37,94 @@ export default function ProfileScreen() {
     ]);
   };
 
+
   return (
     <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{user?.name?.charAt(0)?.toUpperCase() || 'U'}</Text>
+      <View style={styles.headerCard}>
+        <View style={styles.avatarContainer}>
+           <Image source={{uri: 'https://i.pravatar.cc/150?img=11'}} style={styles.avatarImage} />
         </View>
-        <Text style={styles.name}>{user?.name || 'User Name'}</Text>
-        <Text style={styles.role}>{user?.role || 'Employee'}</Text>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Account Info</Text>
-        <View style={styles.card}>
-          <View style={styles.row}>
-            <View style={styles.iconBox}>
-              <MaterialIcons name="email" size={20} color="#6B7280" />
-            </View>
-            <View style={styles.rowText}>
-              <Text style={styles.label}>Email / Username</Text>
-              <Text style={styles.value}>{user?.email || user?.username || 'N/A'}</Text>
-            </View>
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.row}>
-            <View style={styles.iconBox}>
-              <FontAwesome5 name="building" size={16} color="#6B7280" />
-            </View>
-            <View style={styles.rowText}>
-              <Text style={styles.label}>Division</Text>
-              <Text style={styles.value}>{user?.division || 'All Divisions'}</Text>
-            </View>
-          </View>
+        <Text style={styles.name}>{user?.name || 'SR Finance Admin'}</Text>
+        <Text style={styles.email}>{user?.email || 'admin@srfinance.com'}</Text>
+        
+        <View style={styles.roleBadge}>
+          <Text style={styles.roleText}>👑 {user?.role || 'ADMINISTRATOR'}</Text>
         </View>
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>App Actions</Text>
-        <View style={styles.card}>
-          <TouchableOpacity style={styles.row} onPress={() => { /* Navigate to Settings if available */ }}>
-            <View style={[styles.iconBox, { backgroundColor: '#F3F4F6' }]}>
-              <MaterialIcons name="settings" size={20} color="#4B5563" />
-            </View>
-            <Text style={[styles.value, { flex: 1, marginLeft: 12 }]}>Settings</Text>
-            <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
-          </TouchableOpacity>
-          <View style={styles.divider} />
-          <TouchableOpacity style={styles.row} onPress={handleLogout}>
-            <View style={[styles.iconBox, { backgroundColor: '#FEE2E2' }]}>
-              <MaterialIcons name="logout" size={20} color="#EF4444" />
-            </View>
-            <Text style={[styles.value, { flex: 1, marginLeft: 12, color: '#EF4444' }]}>Logout</Text>
-          </TouchableOpacity>
-        </View>
+      <View style={styles.menuCard}>
+        {/* Admin Features */}
+        {user?.role === 'ADMIN' && (
+          <>
+            <TouchableOpacity style={styles.menuRow} onPress={() => {
+              setEditCompanyName(settings?.companyName || 'SR Finance');
+              setEditBaseLocation(settings?.baseLocation || 'Kumbakonam');
+              setEditInterestRate(String(settings?.defaultInterestRate || 10));
+              setIsSettingsModalVisible(true);
+            }}>
+              <Feather name="settings" size={20} color="#3B82F6" style={styles.menuIcon} />
+              <Text style={styles.menuText}>Company Settings</Text>
+              <Feather name="chevron-right" size={20} color="#9CA3AF" />
+            </TouchableOpacity>
+            <View style={styles.divider} />
+            
+            <TouchableOpacity style={styles.menuRow} onPress={handleExportData}>
+              <Feather name="download-cloud" size={20} color="#10B981" style={styles.menuIcon} />
+              <Text style={styles.menuText}>Export Data (Backup)</Text>
+              <Feather name="chevron-right" size={20} color="#9CA3AF" />
+            </TouchableOpacity>
+            <View style={styles.divider} />
+          </>
+        )}
+
+        <TouchableOpacity style={styles.menuRow} onPress={handleLogout}>
+          <Feather name="log-out" size={20} color="#EF4444" style={styles.menuIcon} />
+          <Text style={[styles.menuText, { color: '#EF4444' }]}>Logout Session</Text>
+          <Feather name="chevron-right" size={20} color="#EF4444" />
+        </TouchableOpacity>
       </View>
-      
-      <Text style={styles.version}>Version 1.0.0</Text>
+
+      {/* SETTINGS MODAL */}
+      <Modal visible={isSettingsModalVisible} transparent={true} animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Company Settings</Text>
+            
+            <Text style={styles.formLabel}>Company Name</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editCompanyName}
+              onChangeText={setEditCompanyName}
+            />
+            
+            <Text style={styles.formLabel}>Base Location</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editBaseLocation}
+              onChangeText={setEditBaseLocation}
+            />
+
+            <Text style={styles.formLabel}>Default Interest Rate (%)</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editInterestRate}
+              onChangeText={setEditInterestRate}
+              keyboardType="numeric"
+            />
+
+            <View style={styles.modalActionRow}>
+              <TouchableOpacity style={styles.btnCancel} onPress={() => setIsSettingsModalVisible(false)}>
+                <Text style={styles.btnCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.btnSave} onPress={handleSaveSettings}>
+                <Feather name="save" size={16} color="#FFF" style={{marginRight: 6}} />
+                <Text style={styles.btnSaveText}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
     </ScrollView>
   );
 }
@@ -78,107 +132,151 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#FAFAFA',
+    padding: 20,
   },
-  header: {
-    alignItems: 'center',
-    padding: 32,
+  headerCard: {
     backgroundColor: '#FFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
+    borderRadius: 24,
+    padding: 32,
+    alignItems: 'center',
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
   },
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#2563EB',
+  avatarContainer: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: '#DBEAFE',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
-    shadowColor: '#2563EB',
-    shadowOpacity: 0.3,
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 8,
-    elevation: 4,
+    borderWidth: 4,
+    borderColor: '#EFF6FF',
   },
-  avatarText: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: '#FFF',
+  avatarImage: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
   },
   name: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: 'bold',
-    color: '#1F2937',
+    color: '#111827',
+    marginBottom: 4,
   },
-  role: {
+  email: {
     fontSize: 14,
     color: '#6B7280',
-    marginTop: 4,
-    fontWeight: '600',
-    backgroundColor: '#F3F4F6',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
+    marginBottom: 16,
   },
-  section: {
-    marginTop: 24,
+  roleBadge: {
+    backgroundColor: '#ECFDF5',
     paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
   },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#4B5563',
-    marginBottom: 8,
-    marginLeft: 4,
+  roleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#059669',
     textTransform: 'uppercase',
   },
-  card: {
+  menuCard: {
     backgroundColor: '#FFF',
-    borderRadius: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 2,
-    overflow: 'hidden',
+    borderRadius: 24,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    marginBottom: 40,
   },
-  row: {
+  menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
+    paddingVertical: 18,
+    paddingHorizontal: 24,
   },
-  iconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: '#F3F4F6',
-    alignItems: 'center',
-    justifyContent: 'center',
+  menuIcon: {
+    marginRight: 16,
+    width: 24,
+    textAlign: 'center',
   },
-  rowText: {
-    marginLeft: 12,
+  menuText: {
     flex: 1,
-  },
-  label: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginBottom: 2,
-  },
-  value: {
-    fontSize: 16,
+    fontSize: 15,
+    fontWeight: '600',
     color: '#1F2937',
-    fontWeight: '500',
   },
   divider: {
     height: 1,
     backgroundColor: '#F3F4F6',
-    marginLeft: 68,
+    marginHorizontal: 24,
   },
-  version: {
-    textAlign: 'center',
-    color: '#9CA3AF',
-    fontSize: 12,
-    marginTop: 32,
-    marginBottom: 32,
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalContent: {
+    backgroundColor: '#FFF',
+    borderRadius: 20,
+    padding: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 20,
+  },
+  formLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#4B5563',
+    marginBottom: 8,
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 10,
+    padding: 12,
+    fontSize: 14,
+    backgroundColor: '#F9FAFB',
+    marginBottom: 16,
+  },
+  modalActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+    marginTop: 10,
+  },
+  btnCancel: {
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 10,
+  },
+  btnCancelText: {
+    color: '#6B7280',
+    fontWeight: '600',
+  },
+  btnSave: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#3B82F6',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 10,
+  },
+  btnSaveText: {
+    color: '#FFF',
+    fontWeight: '600',
   }
 });

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Platform, Alert } from 'react-native';
 import { useAuth } from '@/context/AuthContext';
 import { useFinance } from '@/context/FinanceContext';
-import { MaterialIcons, FontAwesome5 } from '@expo/vector-icons';
+import { MaterialIcons, FontAwesome5, Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
 const formatCurrency = (amount: number) => {
@@ -15,6 +15,7 @@ export default function DashboardScreen() {
   const router = useRouter();
   
   const [refreshing, setRefreshing] = useState(false);
+  const [selectedDivision, setSelectedDivision] = useState<string | null>(null);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -24,117 +25,102 @@ export default function DashboardScreen() {
 
   const todayStr = new Date().toISOString().split('T')[0];
   const todaysCollectionTotal = collections
-    .filter((col: any) => col.collectionDate === todayStr)
+    .filter((col: any) => col.collectionDate === todayStr && (!selectedDivision || col.division === selectedDivision))
     .reduce((sum: number, col: any) => sum + Number(col.amount || 0), 0);
 
-  const totalCustomersCount = customers.length;
-  const activeEmployeesCount = employees.filter((e: any) => e.status === 'Active').length;
-  const pendingRequestsCount = changeRequests.filter((cr: any) => cr.status === 'pending').length;
-
-  const div1CollectionTotal = collections
-    .filter((col: any) => col.division === 'DIV1')
-    .reduce((sum: number, col: any) => sum + Number(col.amount || 0), 0);
-
-  const div2CollectionTotal = collections
-    .filter((col: any) => col.division === 'DIV2')
-    .reduce((sum: number, col: any) => sum + Number(col.amount || 0), 0);
+  const totalCustomersCount = customers.filter((c: any) => !selectedDivision || c.division === selectedDivision).length;
+  const activeEmployeesCount = employees.filter((e: any) => e.status === 'Active' && (!selectedDivision || e.division === selectedDivision)).length;
+  const pendingRequestsCount = changeRequests.filter((cr: any) => cr.status === 'pending' && (!selectedDivision || cr.division === selectedDivision)).length;
 
   const isAdmin = user?.role === 'ADMIN';
 
   return (
     <ScrollView 
       style={styles.container}
-      refreshControl={<RefreshControl refreshing={refreshing || isLoading} onRefresh={onRefresh} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
-      <View style={styles.header}>
+      {/* Welcome Section */}
+      <View style={styles.headerRow}>
         <View>
-          <Text style={styles.greeting}>Welcome {user?.name || (isAdmin ? 'Admin' : 'Employee')} 👋</Text>
-          <Text style={styles.subtitle}>Business Overview & Dashboard Control</Text>
+          <Text style={styles.greeting}>Welcome Admin 👋</Text>
         </View>
         <TouchableOpacity style={styles.logoutBtn} onPress={logoutSession}>
-          <MaterialIcons name="logout" size={20} color="#E11D48" />
+          <Feather name="log-out" size={16} color="#E11D48" />
+          <Text style={styles.logoutText}>Logout</Text>
         </TouchableOpacity>
       </View>
+      
+      <View style={styles.divider} />
 
-      <View style={styles.cardsContainer}>
+
+
+      {/* Summary Cards Grid */}
+      <View style={styles.gridContainer}>
         {/* Today's Collection */}
-        <TouchableOpacity style={[styles.card, { borderLeftColor: '#10B981', borderLeftWidth: 4 }]} onPress={() => router.push('/(tabs)/collections')}>
-          <View>
-            <Text style={styles.cardLabel}>TODAY'S COLLECTION</Text>
-            <Text style={[styles.cardValue, { color: '#10B981' }]}>{formatCurrency(todaysCollectionTotal)}</Text>
-            <Text style={styles.cardSubtext}>Live Daily Total</Text>
+        <TouchableOpacity style={styles.gridCard} onPress={() => router.push('/(tabs)/collections')}>
+          <View style={styles.cardTopRow}>
+            <Text style={styles.cardLabel}>Today's Collection</Text>
+            <View style={[styles.iconContainer, { backgroundColor: '#D1FAE5' }]}>
+              <FontAwesome5 name="money-bill-wave" size={12} color="#10B981" />
+            </View>
           </View>
-          <View style={[styles.iconContainer, { backgroundColor: '#D1FAE5' }]}>
-            <MaterialIcons name="event-available" size={28} color="#10B981" />
-          </View>
-        </TouchableOpacity>
-
-        {/* Customers */}
-        <TouchableOpacity style={[styles.card, { borderLeftColor: '#3B82F6', borderLeftWidth: 4 }]} onPress={() => router.push('/(tabs)/customers')}>
-          <View>
-            <Text style={styles.cardLabel}>CUSTOMERS</Text>
-            <Text style={styles.cardValue}>{totalCustomersCount}</Text>
-            <Text style={[styles.cardSubtext, { color: '#3B82F6' }]}>Active Portfolio</Text>
-          </View>
-          <View style={[styles.iconContainer, { backgroundColor: '#DBEAFE' }]}>
-            <FontAwesome5 name="users" size={22} color="#3B82F6" />
-          </View>
+          <Text style={styles.cardValue}>{formatCurrency(todaysCollectionTotal)}</Text>
         </TouchableOpacity>
 
         {/* Employees */}
         {isAdmin && (
-          <TouchableOpacity style={[styles.card, { borderLeftColor: '#6366F1', borderLeftWidth: 4 }]} onPress={() => {}}>
-            <View>
-              <Text style={styles.cardLabel}>EMPLOYEES</Text>
-              <Text style={styles.cardValue}>{activeEmployeesCount}</Text>
-              <Text style={styles.cardSubtext}>Staff assigned</Text>
+          <TouchableOpacity style={styles.gridCard} onPress={() => router.push('/(tabs)/loans')}>
+            <View style={styles.cardTopRow}>
+              <Text style={styles.cardLabel}>Employees</Text>
+              <View style={[styles.iconContainer, { backgroundColor: '#E0E7FF' }]}>
+                <FontAwesome5 name="users" size={12} color="#4F46E5" />
+              </View>
             </View>
-            <View style={[styles.iconContainer, { backgroundColor: '#E0E7FF' }]}>
-              <FontAwesome5 name="user-check" size={20} color="#6366F1" />
-            </View>
+            <Text style={styles.cardValue}>{activeEmployeesCount}</Text>
           </TouchableOpacity>
         )}
 
+        {/* Customers */}
+        <TouchableOpacity style={styles.gridCard} onPress={() => router.push('/(tabs)/customers')}>
+          <View style={styles.cardTopRow}>
+            <Text style={styles.cardLabel}>Customers</Text>
+            <View style={[styles.iconContainer, { backgroundColor: '#EFF6FF' }]}>
+              <FontAwesome5 name="store" size={12} color="#3B82F6" />
+            </View>
+          </View>
+          <Text style={styles.cardValue}>{totalCustomersCount}</Text>
+        </TouchableOpacity>
+
         {/* Pending Requests */}
         {isAdmin && (
-          <TouchableOpacity style={[styles.card, { borderLeftColor: '#F59E0B', borderLeftWidth: 4 }]} onPress={() => {}}>
-            <View>
-              <Text style={styles.cardLabel}>PENDING REQUESTS</Text>
-              <Text style={[styles.cardValue, { color: '#F59E0B' }]}>{pendingRequestsCount}</Text>
-              <Text style={styles.cardSubtext}>Requires Review</Text>
+          <TouchableOpacity style={styles.gridCard} onPress={() => Platform.OS === 'web' ? window.alert('This feature is coming soon!') : Alert.alert('Pending Requests', 'This feature is coming soon!')}>
+            <View style={styles.cardTopRow}>
+              <Text style={styles.cardLabel}>Pending Requests</Text>
+              <View style={[styles.iconContainer, { backgroundColor: '#FEF3C7' }]}>
+                <Feather name="alert-circle" size={14} color="#D97706" />
+              </View>
             </View>
-            <View style={[styles.iconContainer, { backgroundColor: '#FEF3C7' }]}>
-              <MaterialIcons name="edit-document" size={28} color="#F59E0B" />
-            </View>
+            <Text style={styles.cardValue}>{pendingRequestsCount}</Text>
           </TouchableOpacity>
         )}
       </View>
 
+      {/* Alert Banner */}
       {isAdmin && (
-        <View style={styles.divisionContainer}>
-          <View style={styles.divCard}>
-            <View style={styles.divHeader}>
-              <View style={[styles.divIcon, { backgroundColor: '#DBEAFE' }]}>
-                <FontAwesome5 name="building" size={16} color="#3B82F6" />
-              </View>
-              <Text style={styles.divBadge}>Division 1</Text>
-            </View>
-            <Text style={styles.divLabel}>DIV 1 COLLECTION</Text>
-            <Text style={styles.divValue}>{formatCurrency(div1CollectionTotal)}</Text>
+        <View style={styles.alertBanner}>
+          <View style={styles.alertIconCircle}>
+            <MaterialIcons name="notifications-active" size={18} color="#FFF" />
           </View>
-
-          <View style={styles.divCard}>
-            <View style={styles.divHeader}>
-              <View style={[styles.divIcon, { backgroundColor: '#E0E7FF' }]}>
-                <FontAwesome5 name="building" size={16} color="#6366F1" />
-              </View>
-              <Text style={[styles.divBadge, { backgroundColor: '#E0E7FF', color: '#4338CA', borderColor: '#C7D2FE' }]}>Division 2</Text>
-            </View>
-            <Text style={styles.divLabel}>DIV 2 COLLECTION</Text>
-            <Text style={styles.divValue}>{formatCurrency(div2CollectionTotal)}</Text>
+          <View style={styles.alertContent}>
+            <Text style={styles.alertTitle}>{pendingRequestsCount} Pending Customer Change Requests (All)</Text>
+            <Text style={styles.alertSubtitle}>Tap to review, approve, or reject employee requests</Text>
+            <TouchableOpacity onPress={() => Platform.OS === 'web' ? window.alert('This feature is coming soon!') : Alert.alert('Pending Requests', 'This feature is coming soon!')}>
+              <Text style={styles.alertLink}>Review ➔</Text>
+            </TouchableOpacity>
           </View>
         </View>
       )}
+
       <View style={{ height: 40 }} />
     </ScrollView>
   );
@@ -143,131 +129,155 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#FAFAFA',
   },
-  header: {
+  headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#FFF',
-    padding: 20,
-    marginHorizontal: 16,
-    marginTop: 16,
-    borderRadius: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 2,
+    alignItems: 'flex-start',
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    paddingBottom: 16,
   },
   greeting: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#1F2937',
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#111827',
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 14,
     color: '#6B7280',
     marginTop: 4,
-    fontWeight: '600',
   },
   logoutBtn: {
-    padding: 10,
-    backgroundColor: '#FFE4E6',
-    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: 4,
+  },
+  logoutText: {
+    color: '#E11D48',
+    fontWeight: '600',
+    fontSize: 14,
+    marginLeft: 6,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#E5E7EB',
+    width: '100%',
+  },
+  filterSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+  },
+  filterLabel: {
+    fontSize: 14,
+    color: '#4B5563',
+    fontWeight: '500',
+    marginRight: 12,
+  },
+  filterPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pill: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#FFF',
     borderWidth: 1,
-    borderColor: '#FECDD3',
+    borderColor: '#374151',
   },
-  cardsContainer: {
-    padding: 16,
-    gap: 12,
+  pillActive: {
+    backgroundColor: '#3B82F6',
+    borderColor: '#3B82F6',
   },
-  card: {
+  pillText: {
+    fontSize: 14,
+    color: '#374151',
+    fontWeight: '500',
+  },
+  pillTextActive: {
+    color: '#FFF',
+  },
+  gridContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 14,
+    justifyContent: 'space-between',
+  },
+  gridCard: {
+    width: '48%',
     backgroundColor: '#FFF',
     borderRadius: 16,
-    padding: 20,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  cardTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 2,
+    alignItems: 'flex-start',
+    marginBottom: 20,
   },
   cardLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#6B7280',
-    letterSpacing: 0.5,
-  },
-  cardValue: {
-    fontSize: 26,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    marginTop: 4,
-  },
-  cardSubtext: {
-    fontSize: 11,
-    color: '#6B7280',
-    fontWeight: '600',
-    marginTop: 4,
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#4B5563',
+    flex: 1,
+    marginRight: 8,
   },
   iconContainer: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  divisionContainer: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    gap: 12,
+  cardValue: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#111827',
   },
-  divCard: {
-    flex: 1,
-    backgroundColor: '#FFF',
+  alertBanner: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFBEB',
+    marginHorizontal: 14,
+    marginTop: 8,
     padding: 16,
     borderRadius: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
   },
-  divHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  divIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+  alertIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#92400E',
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 12,
   },
-  divBadge: {
-    fontSize: 10,
-    fontWeight: 'bold',
-    backgroundColor: '#DBEAFE',
-    color: '#1D4ED8',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    overflow: 'hidden',
+  alertContent: {
+    flex: 1,
   },
-  divLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#6B7280',
-    letterSpacing: 0.5,
+  alertTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#92400E',
+    marginBottom: 4,
   },
-  divValue: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    marginTop: 4,
-  }
+  alertSubtitle: {
+    fontSize: 12,
+    color: '#92400E',
+    marginBottom: 8,
+  },
+  alertLink: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#2563EB',
+  },
 });

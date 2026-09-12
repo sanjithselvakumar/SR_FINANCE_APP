@@ -19,7 +19,7 @@ import {
   approveChangeRequestApi,
   rejectChangeRequestApi
 } from '@/api/api';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from '@/utils/storage';
 import { Alert } from 'react-native';
 
 const FinanceContext = createContext<any>(null);
@@ -151,6 +151,7 @@ export const FinanceProvider = ({ children }: { children: React.ReactNode }) => 
     <FinanceContext.Provider
       value={{
         settings,
+        setSettings,
         isLoading,
         refreshAllData,
         employees,

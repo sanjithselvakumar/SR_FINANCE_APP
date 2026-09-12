@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from '@/utils/storage';
 
 type User = {
   id?: string;
@@ -27,8 +27,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Check if session exists on app mount
     const checkAuth = async () => {
       try {
-        const sessionId = await SecureStore.getItemAsync('sr_finance_session_id');
-        const userStr = await SecureStore.getItemAsync('sr_finance_user');
+        const [sessionId, userStr] = await Promise.all([
+          SecureStore.getItemAsync('sr_finance_session_id'),
+          SecureStore.getItemAsync('sr_finance_user'),
+          new Promise(resolve => setTimeout(resolve, 2000)) // Minimum 2 second delay for splash screen
+        ]);
         
         if (sessionId) {
           setIsAuthenticated(true);
