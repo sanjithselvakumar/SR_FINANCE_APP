@@ -1,24 +1,61 @@
 import { Tabs, router } from 'expo-router';
 import { MaterialIcons, FontAwesome5, Feather } from '@expo/vector-icons';
-import { View, Image, Text, Platform, TouchableOpacity, Alert } from 'react-native';
+import { View, Image, Text, Platform, TouchableOpacity, Alert, Modal, FlatList, ActivityIndicator, StyleSheet } from 'react-native';
 import { useFinance } from '@/context/FinanceContext';
+import { useAuth } from '@/context/AuthContext';
+import { approveChangeRequestApi, rejectChangeRequestApi } from '@/api/api';
+import React, { useState } from 'react';
 
 export default function TabLayout() {
-  const { changeRequests } = useFinance();
-  const pendingRequestsCount = changeRequests?.filter((cr: any) => cr.status === 'pending').length || 0;
+  const { changeRequests, refreshAllData } = useFinance();
+  const { user } = useAuth();
+  const isAdmin = user?.role?.toUpperCase() === 'ADMIN';
+  const pendingRequests = changeRequests?.filter((cr: any) => cr.status === 'pending') || [];
+  const pendingRequestsCount = pendingRequests.length;
+
+  const [isRequestsModalVisible, setIsRequestsModalVisible] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
 
   const handleBellPress = () => {
-    if (pendingRequestsCount === 0) {
-      Platform.OS === 'web' ? window.alert('No pending requests.') : Alert.alert('Notifications', 'No pending requests.');
-    } else {
-      const pendingList = changeRequests.filter((cr: any) => cr.status === 'pending');
-      const messages = pendingList.map((cr: any) => `- ${cr.employeeName || 'Employee'}: ${cr.requestType || 'Change Request'}`).join('\n');
-      const text = `Pending Requests (${pendingRequestsCount}):\n\n${messages}`;
-      Platform.OS === 'web' ? window.alert(text) : Alert.alert('Pending Requests', messages);
+    setIsRequestsModalVisible(true);
+  };
+
+  const handleApprove = async (requestId: any) => {
+    setIsProcessing(true);
+    try {
+      const res = await approveChangeRequestApi(requestId);
+      if (res?.success) {
+        Alert.alert('Success', 'Request approved successfully.');
+        await refreshAllData();
+      } else {
+        Alert.alert('Error', res?.message || 'Failed to approve request.');
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.response?.data?.message || 'An error occurred.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleReject = async (requestId: any) => {
+    setIsProcessing(true);
+    try {
+      const res = await rejectChangeRequestApi(requestId);
+      if (res?.success) {
+        Alert.alert('Success', 'Request rejected successfully.');
+        await refreshAllData();
+      } else {
+        Alert.alert('Error', res?.message || 'Failed to reject request.');
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.response?.data?.message || 'An error occurred.');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
   return (
+    <>
     <Tabs
       screenOptions={{
         headerShown: true,
@@ -80,6 +117,35 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="add-collection"
+        options={{
+          href: !isAdmin ? '/(tabs)/add-collection' : null,
+          title: 'Add',
+          headerTitle: 'Add Collection',
+          tabBarIcon: ({ color }) => (
+            <View style={{ 
+              backgroundColor: '#4F46E5', 
+              width: 44, 
+              height: 44, 
+              borderRadius: 22, 
+              justifyContent: 'center', 
+              alignItems: 'center',
+              marginTop: Platform.OS === 'ios' ? -10 : -20,
+              borderWidth: 3,
+              borderColor: '#FFF',
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.2,
+              shadowRadius: 3,
+              elevation: 4
+            }}>
+              <Feather name="plus" size={24} color="#FFF" />
+            </View>
+          ),
+          tabBarLabel: () => null,
+        }}
+      />
+      <Tabs.Screen
         name="customers"
         options={{
           title: 'Customers',
@@ -88,9 +154,10 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="loans"
+        name="employees"
         options={{
-          title: 'Employees', // Renaming Loans to Employees in UI to match screenshot tabs visually without breaking route mapping
+          href: isAdmin ? '/(tabs)/employees' : null,
+          title: 'Employees',
           headerTitle: 'Employees',
           tabBarIcon: ({ color }) => <FontAwesome5 name="users" size={20} color={color} />,
         }}
@@ -104,5 +171,165 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+
+      {/* Pending Requests Modal */}
+      <Modal visible={isRequestsModalVisible} transparent={true} animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Pending Change Requests</Text>
+              <TouchableOpacity onPress={() => setIsRequestsModalVisible(false)} disabled={isProcessing}>
+                <Feather name="x" size={24} color="#4B5563" />
+              </TouchableOpacity>
+            </View>
+            
+            <FlatList
+              data={pendingRequests}
+              keyExtractor={(item) => item.rawId?.toString() || item.id?.toString() || Math.random().toString()}
+              renderItem={({ item }) => (
+                <View style={styles.requestCard}>
+                  <Text style={styles.requestTitle}>{item.employeeName || 'Employee'} - {item.requestType || 'Change Request'}</Text>
+                  <Text style={styles.requestSubtitle}>Customer: {item.customerName || item.customerId || 'N/A'}</Text>
+                  {item.details && <Text style={styles.requestDetails}>{item.details}</Text>}
+                  
+                  {isAdmin && (
+                    <View style={styles.actionRow}>
+                      <TouchableOpacity style={styles.rejectBtn} onPress={() => handleReject(item.rawId || item.id)} disabled={isProcessing}>
+                        <Feather name="x-circle" size={14} color="#EF4444" style={{marginRight: 4}} />
+                        <Text style={styles.rejectText}>Reject</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.approveBtn} onPress={() => handleApprove(item.rawId || item.id)} disabled={isProcessing}>
+                        <Feather name="check-circle" size={14} color="#10B981" style={{marginRight: 4}} />
+                        <Text style={styles.approveText}>Approve</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              )}
+              ListEmptyComponent={
+                <View style={styles.emptyContainer}>
+                  <Feather name="check-circle" size={48} color="#D1D5DB" />
+                  <Text style={styles.emptyText}>No pending requests.</Text>
+                </View>
+              }
+            />
+            {isProcessing && (
+              <View style={styles.processingOverlay}>
+                <ActivityIndicator size="large" color="#3B82F6" />
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }
+
+const styles = StyleSheet.create({
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContent: {
+    backgroundColor: '#FFF',
+    width: '90%',
+    maxWidth: 400,
+    maxHeight: '80%',
+    borderRadius: 16,
+    padding: 20,
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#111827',
+  },
+  requestCard: {
+    backgroundColor: '#F9FAFB',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  requestTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#111827',
+    marginBottom: 4,
+  },
+  requestSubtitle: {
+    fontSize: 13,
+    color: '#4B5563',
+    marginBottom: 8,
+  },
+  requestDetails: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginBottom: 12,
+    fontStyle: 'italic',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  rejectBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  rejectText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#EF4444',
+  },
+  approveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+  },
+  approveText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#10B981',
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+  },
+  emptyText: {
+    marginTop: 12,
+    fontSize: 14,
+    color: '#9CA3AF',
+  },
+  processingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(255,255,255,0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 16,
+  }
+});

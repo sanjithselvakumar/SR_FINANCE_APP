@@ -1,7 +1,16 @@
 import axios from 'axios';
 import * as SecureStore from '@/utils/storage';
+import { Platform } from 'react-native';
 
-const API_BASE_URL = 'http://10.214.32.3/SR_FINANCE_WEB_BE';
+const getBaseUrl = () => {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const host = window.location.hostname || 'localhost';
+    return `http://${host}/SR_FINANCE_WEB_BE`;
+  }
+  return process.env.EXPO_PUBLIC_API_URL || 'http://192.168.1.7/SR_FINANCE_WEB_BE';
+};
+
+export const API_BASE_URL = getBaseUrl();
 
 if (!API_BASE_URL) {
   console.warn("EXPO_PUBLIC_API_URL is not set in .env");

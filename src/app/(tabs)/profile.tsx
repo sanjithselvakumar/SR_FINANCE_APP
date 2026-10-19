@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Platform, Image, Modal, TextInput } from 'react-native';
 import { useAuth } from '@/context/AuthContext';
 import { useFinance } from '@/context/FinanceContext';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
 export default function ProfileScreen() {
   const { user, logoutSession } = useAuth();
-  const { settings, setSettings } = useFinance();
+  const { settings, setSettings, customers, employees, collections, loans } = useFinance();
   const router = useRouter();
 
   const [isSettingsModalVisible, setIsSettingsModalVisible] = useState(false);
@@ -26,8 +28,47 @@ export default function ProfileScreen() {
     Alert.alert('Success', 'Company settings updated successfully!');
   };
 
-  const handleExportData = () => {
-    Alert.alert('Export Data', 'Generating complete database backup (CSVs)...\n\nThis feature is coming soon!');
+  const handleExportData = async () => {
+    try {
+      const data = {
+        settings,
+        customers,
+        employees,
+        collections,
+        loans,
+        exportDate: new Date().toISOString()
+      };
+      const jsonString = JSON.stringify(data, null, 2);
+      
+      if (Platform.OS === 'web') {
+        const blob = new Blob([jsonString], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `SR_Finance_Backup_${new Date().getTime()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        Alert.alert('Success', 'Backup downloaded successfully.');
+      } else {
+        const fileName = `SR_Finance_Backup_${new Date().getTime()}.json`;
+        const filePath = `${FileSystem.documentDirectory}${fileName}`;
+        await FileSystem.writeAsStringAsync(filePath, jsonString, {
+          encoding: FileSystem.EncodingType.UTF8
+        });
+        const isAvailable = await Sharing.isAvailableAsync();
+        if (isAvailable) {
+          await Sharing.shareAsync(filePath, {
+            mimeType: 'application/json',
+            dialogTitle: 'Export Backup',
+          });
+        } else {
+          Alert.alert('Sharing Unavailable', 'Sharing is not available on this device. File saved to documents.');
+        }
+      }
+    } catch (error) {
+      console.error('Export error:', error);
+      Alert.alert('Error', 'Failed to generate backup.');
+    }
   };
 
   const handleLogout = () => {

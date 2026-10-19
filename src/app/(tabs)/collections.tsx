@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, Activity
 import { useFinance } from '@/context/FinanceContext';
 import { useAuth } from '@/context/AuthContext';
 import { FontAwesome5, MaterialIcons, Feather } from '@expo/vector-icons';
-import { createCollectionApi } from '@/api/api';
+import { createCollectionApi, updateCollectionApi, deleteCollectionApi } from '@/api/api';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Dropdown } from '@/components/Dropdown';
@@ -13,6 +13,7 @@ const formatCurrency = (amount: number) => '₹' + Number(amount).toLocaleString
 export default function CollectionsScreen() {
   const { collections, customers, refreshAllData } = useFinance();
   const { user } = useAuth();
+  const isAdmin = user?.role?.toUpperCase() === 'ADMIN';
   
   const [isRefreshing, setIsRefreshing] = useState(false);
   const handleRefresh = async () => {
@@ -36,6 +37,73 @@ export default function CollectionsScreen() {
   const [newPaymentMethod, setNewPaymentMethod] = useState('Cash');
   const [newDivision, setNewDivision] = useState('DIV1');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Edit Collection State
+  const [isEditModalVisible, setIsEditModalVisible] = useState(false);
+  const [editingCollection, setEditingCollection] = useState<any>(null);
+  const [editAmount, setEditAmount] = useState('');
+  const [editPaymentMethod, setEditPaymentMethod] = useState('Cash');
+
+  const handleDeleteCollection = (item: any) => {
+    Alert.alert(
+      'Delete Collection',
+      `Are you sure you want to delete this collection of ${formatCurrency(item.amount)}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Delete', 
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const result = await deleteCollectionApi(item.rawId || item.id, item.collectionId);
+              if (result?.success) {
+                Alert.alert('Success', 'Collection deleted successfully');
+                refreshAllData();
+              } else {
+                Alert.alert('Error', result?.message || 'Failed to delete collection');
+              }
+            } catch (error: any) {
+              Alert.alert('Error', error.response?.data?.message || 'An error occurred while deleting.');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleEditPress = (item: any) => {
+    setEditingCollection(item);
+    setEditAmount(String(item.amount || ''));
+    setEditPaymentMethod(item.paymentMethod || 'Cash');
+    setIsEditModalVisible(true);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editAmount) {
+      Alert.alert('Validation Error', 'Amount is required.');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const result = await updateCollectionApi({
+        id: editingCollection.rawId || editingCollection.id,
+        collectionId: editingCollection.collectionId,
+        amount: editAmount,
+        paymentMethod: editPaymentMethod
+      });
+      if (result?.success) {
+        Alert.alert('Success', 'Collection updated successfully');
+        setIsEditModalVisible(false);
+        refreshAllData();
+      } else {
+        Alert.alert('Error', result?.message || 'Failed to update collection');
+      }
+    } catch (error: any) {
+      Alert.alert('Error', error.response?.data?.message || 'An error occurred while updating.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const filteredModalCustomers = customers.filter((c: any) => {
     const nameStr = c.name || c.customerName || '';
@@ -96,7 +164,10 @@ export default function CollectionsScreen() {
       String(c.collectionId || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       String(c.employeeName || '').toLowerCase().includes(searchQuery.toLowerCase());
     
-    const matchesDivision = !selectedDivision || c.division === selectedDivision;
+    const matchesDivision = !selectedDivision || 
+      c.division === selectedDivision ||
+      (selectedDivision === 'DIV1' && (c.division === 'Division 1' || String(c.divisionId) === '1')) ||
+      (selectedDivision === 'DIV2' && (c.division === 'Division 2' || String(c.divisionId) === '2'));
     const matchesDate = c.collectionDate === selectedDateStr;
     
     return matchesSearch && matchesDivision && matchesDate;
@@ -129,21 +200,31 @@ export default function CollectionsScreen() {
       });
 
       const fileName = `Collections_${selectedDateStr}.csv`;
-      const filePath = `${FileSystem.documentDirectory}${fileName}`;
-
-      await FileSystem.writeAsStringAsync(filePath, csvContent, {
-        encoding: FileSystem.EncodingType.UTF8
-      });
-
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (isAvailable) {
-        await Sharing.shareAsync(filePath, {
-          mimeType: 'text/csv',
-          dialogTitle: 'Export Collections',
-          UTI: 'public.comma-separated-values-text'
-        });
+      if (Platform.OS === 'web') {
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        URL.revokeObjectURL(url);
       } else {
-        Alert.alert('Sharing Unavailable', 'Sharing is not available on this device.');
+        const filePath = `${(FileSystem as any).documentDirectory || ''}${fileName}`;
+
+        await FileSystem.writeAsStringAsync(filePath, csvContent, {
+          encoding: FileSystem.EncodingType.UTF8
+        });
+
+        const isAvailable = await Sharing.isAvailableAsync();
+        if (isAvailable) {
+          await Sharing.shareAsync(filePath, {
+            mimeType: 'text/csv',
+            dialogTitle: 'Export Collections',
+            UTI: 'public.comma-separated-values-text'
+          });
+        } else {
+          Alert.alert('Sharing Unavailable', 'Sharing is not available on this device.');
+        }
       }
     } catch (error) {
       console.error('Export error:', error);
@@ -264,6 +345,19 @@ export default function CollectionsScreen() {
             <Text style={styles.dateText}>{item.collectionDate}</Text>
           </View>
         </View>
+
+        {isAdmin && (
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12, gap: 8 }}>
+            <TouchableOpacity style={styles.removeBtn} onPress={() => handleDeleteCollection(item)}>
+              <Feather name="trash-2" size={12} color="#EF4444" style={{marginRight: 4}} />
+              <Text style={styles.removeBtnText}>Delete</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.editBtn} onPress={() => handleEditPress(item)}>
+              <Feather name="edit-2" size={12} color="#374151" style={{marginRight: 4}} />
+              <Text style={styles.editBtnText}>Edit</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
     );
   };
@@ -328,7 +422,28 @@ export default function CollectionsScreen() {
               />
             </View>
 
-
+            {isAdmin && (
+              <View style={styles.divisionRow}>
+                <TouchableOpacity 
+                  style={[styles.divBtn, !selectedDivision && styles.divBtnActive]}
+                  onPress={() => setSelectedDivision(null)}
+                >
+                  <Text style={[styles.divBtnText, !selectedDivision && styles.divBtnTextActive]}>All</Text>
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={[styles.divBtn, selectedDivision === 'DIV1' && styles.divBtnActive]}
+                  onPress={() => setSelectedDivision('DIV1')}
+                >
+                  <Text style={[styles.divBtnText, selectedDivision === 'DIV1' && styles.divBtnTextActive]}>Division 1</Text>
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={[styles.divBtn, selectedDivision === 'DIV2' && styles.divBtnActive]}
+                  onPress={() => setSelectedDivision('DIV2')}
+                >
+                  <Text style={[styles.divBtnText, selectedDivision === 'DIV2' && styles.divBtnTextActive]}>Division 2</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             <Text style={styles.dateHeader}>{displayDateStr.toUpperCase()}</Text>
           </>
@@ -352,6 +467,50 @@ export default function CollectionsScreen() {
       >
         <Feather name="plus" size={24} color="#FFF" />
       </TouchableOpacity>
+
+      <Modal visible={isEditModalVisible} transparent={true} animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.addModalContent}>
+            <Text style={{fontSize: 18, fontWeight: 'bold', marginBottom: 16}}>Edit Collection</Text>
+            
+            <Text style={styles.formLabel}>Amount (₹) <Text style={styles.reqStar}>*</Text></Text>
+            <TextInput
+              style={styles.modalAmountInput}
+              value={editAmount}
+              onChangeText={setEditAmount}
+              keyboardType="numeric"
+            />
+
+            <Text style={styles.formLabel}>Payment Method</Text>
+            <View style={styles.pickerWrapperActive}>
+              <Dropdown
+                selectedValue={editPaymentMethod}
+                onValueChange={(val: any) => setEditPaymentMethod(val)}
+                style={styles.picker}
+                items={[
+                  { label: 'Cash', value: 'Cash', color: '#1E293B' },
+                  { label: 'GPay', value: 'GPay', color: '#1E293B' },
+                  { label: 'Daily Collection', value: 'Daily Collection', color: '#1E293B' }
+                ]}
+              />
+            </View>
+
+            <View style={styles.modalActionRow}>
+              <TouchableOpacity style={styles.btnCancel} onPress={() => setIsEditModalVisible(false)} disabled={isSubmitting}>
+                <Text style={styles.btnCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.btnSave} onPress={handleSaveEdit} disabled={isSubmitting}>
+                {isSubmitting ? <ActivityIndicator color="#FFF" size="small" /> : (
+                  <>
+                    <Feather name="save" size={16} color="#FFF" style={{marginRight: 6}} />
+                    <Text style={styles.btnSaveText}>Save</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={isAddModalVisible} transparent={true} animationType="slide">
         <View style={styles.modalOverlay}>
@@ -428,6 +587,12 @@ export default function CollectionsScreen() {
       <Modal visible={isDatePickerVisible} transparent={true} animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
+            <View style={styles.calTopBar}>
+              <Text style={styles.calModalTitle}>Select Date</Text>
+              <TouchableOpacity onPress={() => setDatePickerVisible(false)} style={styles.calCloseBtn}>
+                <Feather name="x" size={20} color="#6B7280" />
+              </TouchableOpacity>
+            </View>
             <View style={styles.calHeader}>
               <TouchableOpacity onPress={prevYear} style={{padding: 4}}><Feather name="chevrons-left" size={20} color="#6B7280" /></TouchableOpacity>
               <TouchableOpacity onPress={prevMonth} style={{padding: 4}}><Feather name="chevron-left" size={24} color="#374151" /></TouchableOpacity>
@@ -764,8 +929,9 @@ const styles = StyleSheet.create({
   modalContent: {
     backgroundColor: '#FFF',
     borderRadius: 16,
-    padding: 24,
-    width: '80%',
+    padding: 16,
+    width: '85%',
+    maxWidth: 340,
   },
   modalTitle: {
     fontSize: 18,
@@ -813,7 +979,7 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     bottom: 24,
-    right: 24,
+    alignSelf: 'center',
     width: 56,
     height: 56,
     borderRadius: 28,
@@ -956,6 +1122,23 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 14,
   },
+  calTopBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3F4F6',
+  },
+  calModalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  calCloseBtn: {
+    padding: 4,
+  },
   calHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -995,13 +1178,48 @@ const styles = StyleSheet.create({
     color: '#374151',
   },
   calCancelBtn: {
-    marginTop: 16,
+    marginTop: 4,
     alignItems: 'center',
-    paddingVertical: 12,
+    justifyContent: 'center',
+    paddingVertical: 8,
+    backgroundColor: '#FEF2F2',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FEE2E2',
   },
   calCancelText: {
     fontSize: 14,
     color: '#EF4444',
     fontWeight: '600',
+  },
+  removeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    backgroundColor: '#FEF2F2',
+  },
+  removeBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#EF4444',
+  },
+  editBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+  },
+  editBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#374151',
   }
 });

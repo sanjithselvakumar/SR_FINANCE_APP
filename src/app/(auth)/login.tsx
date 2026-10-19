@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
-import { loginApi } from '@/api/api';
+import { loginApi, API_BASE_URL } from '@/api/api';
 import { Feather, MaterialIcons } from '@expo/vector-icons';
 
 export default function LoginScreen() {
@@ -39,8 +39,13 @@ export default function LoginScreen() {
       }
     } catch (error: any) {
       console.error('Login error:', error);
-      const message = error.response?.data?.message || 'An error occurred during login. Please try again.';
-      Alert.alert('Login Error', message);
+      let message = 'An error occurred during login. Please try again.';
+      if (error.code === 'ERR_NETWORK' || error.message === 'Network Error' || !error.response) {
+        message = `Cannot reach backend server at ${API_BASE_URL}.\n\nPlease ensure your device is on the same Wi-Fi network and Apache/XAMPP server is active.`;
+      } else if (error.response?.data?.message) {
+        message = error.response.data.message;
+      }
+      Alert.alert('Network / Connection Error', message);
     } finally {
       setLoading(false);
     }
@@ -76,7 +81,6 @@ export default function LoginScreen() {
 
           {/* Login Card */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Welcome Back 👋</Text>
             
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Email / Employee ID</Text>

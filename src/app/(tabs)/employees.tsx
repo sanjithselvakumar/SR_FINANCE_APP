@@ -8,6 +8,7 @@ import { createEmployeeApi, updateEmployeeApi, deleteEmployeeApi, toggleEmployee
 export default function LoansScreen() {
   const { user } = useAuth();
   const { employees, refreshAllData } = useFinance();
+  const isAdmin = user?.role?.toUpperCase() === 'ADMIN';
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDivision, setSelectedDivision] = useState<string | null>(null);
 
@@ -27,6 +28,7 @@ export default function LoansScreen() {
   const [addEmail, setAddEmail] = useState('');
   const [addPhone, setAddPhone] = useState('');
   const [addDivision, setAddDivision] = useState('DIV1');
+  const [addPassword, setAddPassword] = useState('');
 
   // Edit Employee State
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
@@ -35,6 +37,7 @@ export default function LoansScreen() {
   const [editEmail, setEditEmail] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editDivision, setEditDivision] = useState('DIV1');
+  const [editPassword, setEditPassword] = useState('');
 
   const handleOpenAddModal = () => {
     setAddEmployeeId('');
@@ -42,12 +45,13 @@ export default function LoansScreen() {
     setAddEmail('');
     setAddPhone('');
     setAddDivision('DIV1');
+    setAddPassword('');
     setIsAddModalVisible(true);
   };
 
   const handleAddEmployee = async () => {
-    if (!addEmployeeId || !addName || !addPhone) {
-      Alert.alert('Validation Error', 'Employee ID, Name, and Phone are required.');
+    if (!addEmployeeId || !addName || !addPhone || !addPassword) {
+      Alert.alert('Validation Error', 'Employee ID, Name, Phone, and Password are required.');
       return;
     }
     setIsSubmitting(true);
@@ -60,6 +64,7 @@ export default function LoansScreen() {
         email: addEmail,
         phone: addPhone,
         mobile: addPhone,
+        password: addPassword,
         divisionId: addDivision.replace('DIV', '')
       });
       if (result?.success) {
@@ -82,6 +87,7 @@ export default function LoansScreen() {
     setEditEmail(item.email || '');
     setEditPhone(item.phone || item.mobile || '');
     setEditDivision(item.division || 'DIV1');
+    setEditPassword('');
     setIsEditModalVisible(true);
   };
 
@@ -100,6 +106,7 @@ export default function LoansScreen() {
         email: editEmail,
         phone: editPhone,
         mobile: editPhone,
+        password: editPassword,
         divisionId: editDivision.replace('DIV', '')
       });
       if (result?.success) {
@@ -176,7 +183,10 @@ export default function LoansScreen() {
       String(e.employeeName || e.name || '').toLowerCase().includes(searchQuery.toLowerCase()) || 
       String(e.employeeId || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       String(e.email || '').toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesDivision = !selectedDivision || e.division === selectedDivision;
+    const matchesDivision = !selectedDivision || 
+      e.division === selectedDivision ||
+      (selectedDivision === 'DIV1' && (e.division === 'Division 1' || String(e.divisionId) === '1')) ||
+      (selectedDivision === 'DIV2' && (e.division === 'Division 2' || String(e.divisionId) === '2'));
     return matchesSearch && matchesDivision;
   });
 
@@ -237,6 +247,29 @@ export default function LoansScreen() {
               </TouchableOpacity>
             </View>
 
+            {isAdmin && (
+              <View style={styles.divisionRow}>
+                <TouchableOpacity 
+                  style={[styles.divBtn, !selectedDivision && styles.divBtnActive]}
+                  onPress={() => setSelectedDivision(null)}
+                >
+                  <Text style={[styles.divBtnText, !selectedDivision && styles.divBtnTextActive]}>All</Text>
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={[styles.divBtn, selectedDivision === 'DIV1' && styles.divBtnActive]}
+                  onPress={() => setSelectedDivision('DIV1')}
+                >
+                  <Text style={[styles.divBtnText, selectedDivision === 'DIV1' && styles.divBtnTextActive]}>Division 1</Text>
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={[styles.divBtn, selectedDivision === 'DIV2' && styles.divBtnActive]}
+                  onPress={() => setSelectedDivision('DIV2')}
+                >
+                  <Text style={[styles.divBtnText, selectedDivision === 'DIV2' && styles.divBtnTextActive]}>Division 2</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
             <View style={styles.searchContainer}>
               <Feather name="search" size={18} color="#9CA3AF" style={styles.searchIcon} />
               <TextInput
@@ -279,6 +312,9 @@ export default function LoansScreen() {
 
             <Text style={styles.formLabel}>Phone <Text style={styles.reqStar}>*</Text></Text>
             <TextInput style={styles.modalInput} value={addPhone} onChangeText={setAddPhone} placeholder="e.g. 9876543210" keyboardType="phone-pad" />
+
+            <Text style={styles.formLabel}>Password <Text style={styles.reqStar}>*</Text></Text>
+            <TextInput style={styles.modalInput} value={addPassword} onChangeText={setAddPassword} placeholder="Enter password" secureTextEntry />
 
             <Text style={styles.formLabel}>Division</Text>
             <View style={styles.divisionSelectRow}>
@@ -324,6 +360,9 @@ export default function LoansScreen() {
 
             <Text style={styles.formLabel}>Phone <Text style={styles.reqStar}>*</Text></Text>
             <TextInput style={styles.modalInput} value={editPhone} onChangeText={setEditPhone} placeholder="e.g. 9876543210" keyboardType="phone-pad" />
+
+            <Text style={styles.formLabel}>Password (Leave empty to keep current)</Text>
+            <TextInput style={styles.modalInput} value={editPassword} onChangeText={setEditPassword} placeholder="Enter new password" secureTextEntry />
 
             <Text style={styles.formLabel}>Division</Text>
             <View style={styles.divisionSelectRow}>
@@ -400,7 +439,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     borderColor: '#374151',
-    backgroundColor: '#3B82F6',
+    backgroundColor: '#FFF',
   },
   divBtnActive: {
     backgroundColor: '#3B82F6',
@@ -408,7 +447,7 @@ const styles = StyleSheet.create({
   },
   divBtnText: {
     fontSize: 12,
-    color: '#FFF',
+    color: '#374151',
     fontWeight: '500',
   },
   divBtnTextActive: {

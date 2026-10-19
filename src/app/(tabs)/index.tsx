@@ -42,7 +42,7 @@ export default function DashboardScreen() {
       {/* Welcome Section */}
       <View style={styles.headerRow}>
         <View>
-          <Text style={styles.greeting}>Welcome Admin 👋</Text>
+          <Text style={styles.greeting}>Welcome {user?.name || (isAdmin ? 'Admin' : 'Employee')} 👋</Text>
         </View>
         <TouchableOpacity style={styles.logoutBtn} onPress={logoutSession}>
           <Feather name="log-out" size={16} color="#E11D48" />
@@ -56,6 +56,7 @@ export default function DashboardScreen() {
 
       {/* Summary Cards Grid */}
       <View style={styles.gridContainer}>
+
         {/* Today's Collection */}
         <TouchableOpacity style={styles.gridCard} onPress={() => router.push('/(tabs)/collections')}>
           <View style={styles.cardTopRow}>
@@ -69,7 +70,7 @@ export default function DashboardScreen() {
 
         {/* Employees */}
         {isAdmin && (
-          <TouchableOpacity style={styles.gridCard} onPress={() => router.push('/(tabs)/loans')}>
+          <TouchableOpacity style={styles.gridCard} onPress={() => router.push('/(tabs)/employees')}>
             <View style={styles.cardTopRow}>
               <Text style={styles.cardLabel}>Employees</Text>
               <View style={[styles.iconContainer, { backgroundColor: '#E0E7FF' }]}>
@@ -93,7 +94,7 @@ export default function DashboardScreen() {
 
         {/* Pending Requests */}
         {isAdmin && (
-          <TouchableOpacity style={styles.gridCard} onPress={() => Platform.OS === 'web' ? window.alert('This feature is coming soon!') : Alert.alert('Pending Requests', 'This feature is coming soon!')}>
+          <TouchableOpacity style={styles.gridCard} onPress={() => Alert.alert('Pending Requests', 'Please tap the Bell icon on the top right to review pending requests.')}>
             <View style={styles.cardTopRow}>
               <Text style={styles.cardLabel}>Pending Requests</Text>
               <View style={[styles.iconContainer, { backgroundColor: '#FEF3C7' }]}>
@@ -114,7 +115,7 @@ export default function DashboardScreen() {
           <View style={styles.alertContent}>
             <Text style={styles.alertTitle}>{pendingRequestsCount} Pending Customer Change Requests (All)</Text>
             <Text style={styles.alertSubtitle}>Tap to review, approve, or reject employee requests</Text>
-            <TouchableOpacity onPress={() => Platform.OS === 'web' ? window.alert('This feature is coming soon!') : Alert.alert('Pending Requests', 'This feature is coming soon!')}>
+            <TouchableOpacity onPress={() => Alert.alert('Pending Requests', 'Please tap the Bell icon on the top right to review pending requests.')}>
               <Text style={styles.alertLink}>Review ➔</Text>
             </TouchableOpacity>
           </View>
