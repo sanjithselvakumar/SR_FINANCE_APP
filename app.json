@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "SR FINANCE",
-    "slug": "SR_APP",
+    "slug": "sr-finance",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/sr-logo-square.png",
