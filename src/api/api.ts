@@ -64,10 +64,17 @@ api.interceptors.request.use(
     // 2. InfinityFree security bypass (TestCookie & Browser User-Agent)
     const targetUrl = config.baseURL || API_BASE_URL;
     if (isInfinityFreeUrl(targetUrl)) {
+      if (config.headers?.set) {
+        config.headers.set('User-Agent', BROWSER_USER_AGENT);
+      }
       config.headers['User-Agent'] = BROWSER_USER_AGENT;
+
       try {
         const cookie = await getInfinityFreeCookie(targetUrl);
         if (cookie) {
+          if (config.headers?.set) {
+            config.headers.set('Cookie', cookie);
+          }
           config.headers['Cookie'] = cookie;
         }
       } catch (cookieErr) {
@@ -96,6 +103,10 @@ api.interceptors.response.use(
         (response.config as any).__isRetried = true;
         const newCookie = await getInfinityFreeCookie(targetUrl, true);
         if (newCookie) {
+          if (response.config.headers?.set) {
+            response.config.headers.set('Cookie', newCookie);
+            response.config.headers.set('User-Agent', BROWSER_USER_AGENT);
+          }
           response.config.headers['Cookie'] = newCookie;
           response.config.headers['User-Agent'] = BROWSER_USER_AGENT;
           return api.request(response.config);
@@ -121,6 +132,10 @@ api.interceptors.response.use(
         error.config.__isRetried = true;
         const newCookie = await getInfinityFreeCookie(targetUrl, true);
         if (newCookie) {
+          if (error.config.headers?.set) {
+            error.config.headers.set('Cookie', newCookie);
+            error.config.headers.set('User-Agent', BROWSER_USER_AGENT);
+          }
           error.config.headers['Cookie'] = newCookie;
           error.config.headers['User-Agent'] = BROWSER_USER_AGENT;
           return api.request(error.config);

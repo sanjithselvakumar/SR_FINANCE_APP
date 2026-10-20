@@ -39,14 +39,24 @@ export function isInfinityFreeUrl(url: string | undefined): boolean {
 }
 
 export function solveChallenge(html: string): string | null {
-  const match = html.match(/a=toNumbers\("([^"]+)"\),\s*b=toNumbers\("([^"]+)"\),\s*c=toNumbers\("([^"]+)"\)/);
-  if (!match) return null;
-  const [_, aHex, bHex, cHex] = match;
-  const a = toNumbers(aHex);
-  const b = toNumbers(bHex);
-  const c = toNumbers(cHex);
-  const decrypted = (slowAES as any).decrypt(c, 2, a, b);
-  return toHex(decrypted);
+  try {
+    const match = html.match(/a=toNumbers\("([^"]+)"\),\s*b=toNumbers\("([^"]+)"\),\s*c=toNumbers\("([^"]+)"\)/);
+    if (!match) return null;
+    const [_, aHex, bHex, cHex] = match;
+    const a = toNumbers(aHex);
+    const b = toNumbers(bHex);
+    const c = toNumbers(cHex);
+    const aesInstance = (slowAES as any)?.decrypt ? slowAES : ((slowAES as any)?.default || slowAES);
+    if (!aesInstance || typeof aesInstance.decrypt !== 'function') {
+      console.error('[InfinityFree] slowAES.decrypt function is missing');
+      return null;
+    }
+    const decrypted = aesInstance.decrypt(c, 2, a, b);
+    return toHex(decrypted);
+  } catch (err) {
+    console.error('[InfinityFree] Error solving JS challenge:', err);
+    return null;
+  }
 }
 
 export async function getInfinityFreeCookie(baseUrl: string, forceRefresh = false): Promise<string> {
@@ -93,7 +103,24 @@ export async function getInfinityFreeCookie(baseUrl: string, forceRefresh = fals
       } catch {
         // Ignore storage write error
       }
+
+      // Activate cookie with InfinityFree proxy (?i=1 request)
+      try {
+        await fetch(`${rootUrl}?i=1`, {
+          method: 'GET',
+          headers: {
+            'User-Agent': BROWSER_USER_AGENT,
+            Cookie: cookie,
+          },
+        });
+      } catch {
+        // Activation request failure is non-fatal
+      }
+
       return cookie;
+    } catch (fetchErr) {
+      console.error('[InfinityFree] Failed to fetch challenge:', fetchErr);
+      return inMemoryCookie || '';
     } finally {
       isResolving = false;
       resolvePromise = null;

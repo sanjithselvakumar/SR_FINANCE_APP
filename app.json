@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.srfinance.app",
+      "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/sr-logo-square.png"
