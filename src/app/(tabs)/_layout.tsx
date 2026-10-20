@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 
 export default function TabLayout() {
   const { changeRequests, refreshAllData } = useFinance();
-  const { user } = useAuth();
+  const { user, logoutSession } = useAuth();
   const isAdmin = user?.role?.toUpperCase() === 'ADMIN';
   const pendingRequests = changeRequests?.filter((cr: any) => cr.status === 'pending') || [];
   const pendingRequestsCount = pendingRequests.length;
@@ -18,6 +18,17 @@ export default function TabLayout() {
 
   const handleBellPress = () => {
     setIsRequestsModalVisible(true);
+  };
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Logout',
+      'Are you sure you want to logout from SR FINANCE?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Logout', style: 'destructive', onPress: logoutSession }
+      ]
+    );
   };
 
   const handleApprove = async (requestId: any) => {
@@ -54,11 +65,52 @@ export default function TabLayout() {
     }
   };
 
+  const renderHeader = () => (
+    <View style={{
+      height: Platform.OS === 'web' ? 70 : 100,
+      paddingTop: Platform.OS === 'web' ? 10 : 45,
+      paddingHorizontal: 16,
+      paddingBottom: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: '#FFF',
+      borderBottomWidth: 1,
+      borderBottomColor: '#E5E7EB'
+    }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Image source={require('../../../assets/images/sr-logo.png')} style={{ width: 40, height: 40, marginRight: 8 }} resizeMode="contain" />
+        <Text style={{ fontSize: 16, fontWeight: '800', color: '#1F2937' }}>SR FINANCE</Text>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <TouchableOpacity onPress={handleBellPress} style={{ position: 'relative', width: 38, height: 38, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF' }}>
+           <Feather name="bell" size={17} color="#4B5563" />
+           {pendingRequestsCount > 0 && (
+             <View style={{ position: 'absolute', top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 }}>
+               <Text style={{ color: '#FFF', fontSize: 9, fontWeight: 'bold' }}>{pendingRequestsCount}</Text>
+             </View>
+           )}
+        </TouchableOpacity>
+        <TouchableOpacity 
+          onPress={() => router.push('/(tabs)/profile')} 
+          style={{ width: 38, height: 38, borderRadius: 19, borderWidth: 2, borderColor: '#3B82F6', overflow: 'hidden' }}
+          activeOpacity={0.8}
+        >
+           <Image source={{ uri: user?.avatar || user?.photo || 'https://i.pravatar.cc/100?img=11' }} style={{ width: 34, height: 34, borderRadius: 17 }} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={handleLogout} style={{ width: 38, height: 38, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF' }}>
+           <Feather name="log-out" size={16} color="#6B7280" />
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
   return (
     <>
     <Tabs
       screenOptions={{
         headerShown: true,
+        header: renderHeader,
         tabBarActiveTintColor: '#2563EB',
         tabBarInactiveTintColor: '#6B7280',
         tabBarStyle: { 
@@ -72,85 +124,61 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
-          header: () => (
-            <View style={{
-              height: Platform.OS === 'web' ? 70 : 100,
-              paddingTop: Platform.OS === 'web' ? 10 : 45,
-              paddingHorizontal: 20,
-              paddingBottom: 10,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              backgroundColor: '#FFF',
-              borderBottomWidth: 1,
-              borderBottomColor: '#E5E7EB'
-            }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Image source={require('../../../assets/images/sr-logo.png')} style={{ width: 44, height: 44, marginRight: 8 }} resizeMode="contain" />
-                <Text style={{ fontSize: 16, fontWeight: '800', color: '#1F2937' }}>SR FINANCE</Text>
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-                <TouchableOpacity onPress={handleBellPress} style={{ position: 'relative', width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: '#1F2937', alignItems: 'center', justifyContent: 'center' }}>
-                   <Feather name="bell" size={18} color="#1F2937" />
-                   {pendingRequestsCount > 0 && (
-                     <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: '#EF4444', borderWidth: 1, borderColor: '#FFF', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 }}>
-                       <Text style={{ color: '#FFF', fontSize: 10, fontWeight: 'bold' }}>{pendingRequestsCount}</Text>
-                     </View>
-                   )}
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => router.push('/(tabs)/profile')} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#E5E7EB', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-                   <Image source={{uri: 'https://i.pravatar.cc/100?img=11'}} style={{width: 40, height: 40}} />
-                </TouchableOpacity>
-              </View>
-            </View>
-          ),
-          tabBarIcon: ({ color }) => <FontAwesome5 name="home" size={20} color={color} />,
+          title: 'Dashboard',
+          tabBarIcon: ({ color }) => <Feather name="grid" size={20} color={color} />,
         }}
       />
       <Tabs.Screen
         name="collections"
         options={{
           title: 'Collections',
-          headerTitle: 'Collections',
-          tabBarIcon: ({ color }) => <MaterialIcons name="receipt-long" size={24} color={color} />,
+          tabBarIcon: ({ color }) => <MaterialIcons name="receipt-long" size={22} color={color} />,
         }}
       />
       <Tabs.Screen
         name="add-collection"
         options={{
-          href: !isAdmin ? '/(tabs)/add-collection' : null,
-          title: 'Add',
-          headerTitle: 'Add Collection',
-          tabBarIcon: ({ color }) => (
-            <View style={{ 
-              backgroundColor: '#4F46E5', 
-              width: 44, 
-              height: 44, 
-              borderRadius: 22, 
-              justifyContent: 'center', 
-              alignItems: 'center',
-              marginTop: Platform.OS === 'ios' ? -10 : -20,
-              borderWidth: 3,
-              borderColor: '#FFF',
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.2,
-              shadowRadius: 3,
-              elevation: 4
-            }}>
-              <Feather name="plus" size={24} color="#FFF" />
-            </View>
-          ),
+          title: '',
           tabBarLabel: () => null,
+          tabBarButton: () => (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Add Collection"
+              style={{
+                top: Platform.OS === 'ios' ? -14 : -10,
+                justifyContent: 'center',
+                alignItems: 'center',
+                flex: 1,
+              }}
+              activeOpacity={0.85}
+              onPress={() => router.push('/(tabs)/add-collection')}
+            >
+              <View style={{
+                width: 50,
+                height: 50,
+                borderRadius: 25,
+                backgroundColor: '#2563EB',
+                justifyContent: 'center',
+                alignItems: 'center',
+                shadowColor: '#2563EB',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.35,
+                shadowRadius: 6,
+                elevation: 6,
+                borderWidth: 3,
+                borderColor: '#FFFFFF',
+              }}>
+                <Feather name="plus" size={26} color="#FFFFFF" />
+              </View>
+            </TouchableOpacity>
+          ),
         }}
       />
       <Tabs.Screen
         name="customers"
         options={{
           title: 'Customers',
-          headerTitle: 'Customers',
-          tabBarIcon: ({ color }) => <FontAwesome5 name="store" size={18} color={color} />,
+          tabBarIcon: ({ color }) => <Feather name="users" size={20} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -158,16 +186,22 @@ export default function TabLayout() {
         options={{
           href: isAdmin ? '/(tabs)/employees' : null,
           title: 'Employees',
-          headerTitle: 'Employees',
-          tabBarIcon: ({ color }) => <FontAwesome5 name="users" size={20} color={color} />,
+          tabBarIcon: ({ color }) => <Feather name="user-check" size={20} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="requests"
+        options={{
+          href: !isAdmin ? '/(tabs)/requests' : null,
+          title: 'Requests',
+          tabBarIcon: ({ color }) => <Feather name="file-text" size={20} color={color} />,
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
+          href: null,
           title: 'Profile',
-          headerTitle: 'Profile',
-          tabBarIcon: ({ color }) => <Feather name="user" size={24} color={color} />,
         }}
       />
     </Tabs>
@@ -326,7 +360,7 @@ const styles = StyleSheet.create({
     color: '#9CA3AF',
   },
   processingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...(StyleSheet.absoluteFill as any),
     backgroundColor: 'rgba(255,255,255,0.7)',
     justifyContent: 'center',
     alignItems: 'center',

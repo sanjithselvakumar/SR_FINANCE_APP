@@ -60,7 +60,7 @@ export const FinanceProvider = ({ children }: { children: React.ReactNode }) => 
   const refreshAllData = async () => {
     setIsLoading(true);
     try {
-      const isAdminUser = user?.role === "ADMIN";
+      const isAdminUser = user?.role?.toUpperCase() === "ADMIN";
       const [custRes, collRes, empRes, loanRes, reqRes] = await Promise.allSettled([
         getCustomersApi(),
         getCollectionsApi(),
@@ -90,7 +90,24 @@ export const FinanceProvider = ({ children }: { children: React.ReactNode }) => 
           ...col,
           id: col.collectionId || `COL-${col.id}`,
           rawId: col.id,
-          division: col.divisionId ? `DIV${col.divisionId}` : "DIV1"
+          receiptNumber: col.receiptNumber || col.receipt_number || `REC-${col.id}`,
+          customerId: col.customerId ?? col.customer_id,
+          customerCode: col.customerCode || col.customer_code || "",
+          customerName: col.customerName || col.customer_name || "",
+          employeeId: col.employeeId ?? col.employee_id,
+          employeeName: col.employeeName || col.employee_name || "",
+          division: col.divisionId ? `DIV${col.divisionId}` : (col.division || "DIV1"),
+          notes: col.notes || col.remarks || "",
+          collectionDate: (() => {
+            const raw = String(col.collectionDate || col.collection_date || '').trim();
+            if (!raw || raw === '0000-00-00' || raw.includes('NaN')) {
+              const cr = col.createdAt || col.created_at;
+              return cr ? String(cr).split('T')[0].split(' ')[0] : '';
+            }
+            return raw;
+          })(),
+          createdAt: col.createdAt || col.created_at || "",
+          paymentMethod: col.paymentMethod || col.payment_method || "Cash"
         }));
         setCollections(formattedColls);
       }
@@ -100,8 +117,11 @@ export const FinanceProvider = ({ children }: { children: React.ReactNode }) => 
           ...e,
           id: e.employeeId || `EMP${e.id}`,
           rawId: e.id,
+          employeeName: e.name || e.employeeName,
+          name: e.name || e.employeeName,
           role: (e.role || "").toUpperCase(),
-          division: e.divisionId ? `DIV${e.divisionId}` : "DIV1"
+          division: e.divisionId ? `DIV${e.divisionId}` : (e.divisionName || "DIV1"),
+          divisionId: e.divisionId
         }));
         setEmployees(formattedEmps);
       }
@@ -143,15 +163,16 @@ export const FinanceProvider = ({ children }: { children: React.ReactNode }) => 
     }
   }, [user]);
 
-  // Actions implementations adapted for RN context if needed
-  // ... We will rely mainly on direct API calls in screens for mutations, 
-  // then call refreshAllData(), but having them here matches the web app.
+  const updateSettings = (newSettings: any) => {
+    setSettings((prev: any) => ({ ...prev, ...newSettings }));
+  };
 
   return (
     <FinanceContext.Provider
       value={{
         settings,
         setSettings,
+        updateSettings,
         isLoading,
         refreshAllData,
         employees,

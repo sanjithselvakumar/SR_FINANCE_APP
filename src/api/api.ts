@@ -3,45 +3,43 @@ import * as SecureStore from '@/utils/storage';
 import { Platform } from 'react-native';
 
 const getBaseUrl = () => {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    const host = window.location.hostname || 'localhost';
-    return `http://${host}/SR_FINANCE_WEB_BE`;
+  const envUrl = process.env.EXPO_PUBLIC_API_URL;
+  if (envUrl) {
+    if (__DEV__ && Platform.OS === 'android' && (envUrl.includes('localhost') || envUrl.includes('127.0.0.1'))) {
+      return envUrl.replace('localhost', '10.0.2.2').replace('127.0.0.1', '10.0.2.2');
+    }
+    return envUrl;
   }
-  return process.env.EXPO_PUBLIC_API_URL || 'http://192.168.1.7/SR_FINANCE_WEB_BE';
+  // Production fallback: strictly use HTTPS production backend (never localhost/LAN in production)
+  return 'https://srfinance.infinityfree.io/backend/api/v1';
 };
 
 export const API_BASE_URL = getBaseUrl();
-
-if (!API_BASE_URL) {
-  console.warn("EXPO_PUBLIC_API_URL is not set in .env");
-}
 
 const api = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
-    'Bypass-Tunnel-Reminder': 'true', // Added to bypass localtunnel warning page
   },
-  timeout: 10000,
+  timeout: 30000,
   withCredentials: true,
 });
 
 const getEndpoint = (name: string) => {
-  // Mobile app will hit the same backend as the frontend production mode (or similar).
-  // Depending on how backend is set up for mobile, we will use the /get/name.php format.
-  // Wait, let's just use the direct .php paths since router maps to them or we can just send it to the router.
-  // The frontend uses `/${name}` which proxies to `http://127.0.0.1/SR_FINANCE_WEB_BE/${name}`.
-  // But wait, in development the frontend uses vite proxy. 
-  // For mobile, we are hitting the backend directly.
-  // Let's use the exact path that the router expects: `api/v1/${name}` or `/${name}`? 
-  // Let's look at router.php again. It strips `/api/v1/` and maps to `api/get/name.php`.
-  // So sending requests to `${API_BASE_URL}/api/v1/${name}` should work.
-  return `/api/v1/${name}`;
+  const cleanName = name.replace(/^\//, '');
+  if (API_BASE_URL.endsWith('/api/v1') || API_BASE_URL.endsWith('/api/v1/')) {
+    return `/${cleanName}`;
+  }
+  return `/api/v1/${cleanName}`;
 };
 
 const postEndpoint = (name: string) => {
-  return `/api/v1/${name}`;
+  const cleanName = name.replace(/^\//, '');
+  if (API_BASE_URL.endsWith('/api/v1') || API_BASE_URL.endsWith('/api/v1/')) {
+    return `/${cleanName}`;
+  }
+  return `/api/v1/${cleanName}`;
 };
 
 // Request Interceptor
@@ -63,15 +61,21 @@ api.interceptors.request.use(
 
 // Response Interceptor
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // Detect HTML responses from hosting providers (e.g. InfinityFree security JS challenge)
+    if (typeof response.data === 'string' && (response.data.includes('aes.js') || response.data.trim().toLowerCase().startsWith('<!doctype html>') || response.data.includes('This site requires Javascript'))) {
+      const err = new Error('Hosting Firewall Error: The server returned a browser JavaScript verification page instead of API JSON. Non-browser API requests are blocked by InfinityFree free tier.');
+      (err as any).isFirewallBlocked = true;
+      return Promise.reject(err);
+    }
+    return response;
+  },
   async (error) => {
     const status = error.response?.status;
     if (status === 401) {
       // Clear session
       await SecureStore.deleteItemAsync('sr_finance_session_id');
       await SecureStore.deleteItemAsync('sr_finance_user');
-      // The AuthContext will need to be notified, or we use a global event emitter.
-      // For now we just reject the promise.
     }
     return Promise.reject(error);
   }
@@ -201,6 +205,16 @@ export const rejectChangeRequestApi = async (requestId: any) => {
 
 export const getDashboardApi = async (params = {}) => {
   const res = await api.get(getEndpoint('dashboard'), { params });
+  return res.data;
+};
+
+export const updateProfileApi = async (profileData: any) => {
+  const res = await api.post(postEndpoint('profile'), profileData);
+  return res.data;
+};
+
+export const changePasswordApi = async (payload: any) => {
+  const res = await api.post(postEndpoint('change_password'), payload);
   return res.data;
 };
 

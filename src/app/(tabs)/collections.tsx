@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ActivityIndicator, Platform, Modal, Alert } from 'react-native';
 import { useFinance } from '@/context/FinanceContext';
 import { useAuth } from '@/context/AuthContext';
@@ -6,12 +6,16 @@ import { FontAwesome5, MaterialIcons, Feather } from '@expo/vector-icons';
 import { createCollectionApi, updateCollectionApi, deleteCollectionApi } from '@/api/api';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Dropdown } from '@/components/Dropdown';
+import ReceiptModal, { ReceiptData } from '@/components/ReceiptModal';
 
 const formatCurrency = (amount: number) => '₹' + Number(amount).toLocaleString('en-IN');
 
 export default function CollectionsScreen() {
-  const { collections, customers, refreshAllData } = useFinance();
+  const router = useRouter();
+  const params = useLocalSearchParams<{ division?: string; filter?: string }>();
+  const { collections, customers, loans, refreshAllData } = useFinance();
   const { user } = useAuth();
   const isAdmin = user?.role?.toUpperCase() === 'ADMIN';
   
@@ -29,10 +33,32 @@ export default function CollectionsScreen() {
   const [isDatePickerVisible, setDatePickerVisible] = useState(false);
   const [currentMonthDate, setCurrentMonthDate] = useState(new Date());
 
+  useEffect(() => {
+    if (params.division) {
+      if (params.division === 'All') {
+        setSelectedDivision(null);
+      } else {
+        setSelectedDivision(params.division);
+      }
+    }
+    if (params.filter) {
+      if (isAdmin && params.filter === 'All') {
+        setDateFilter('Today');
+      } else if (params.filter === 'Today' || params.filter === 'Yesterday' || params.filter === 'All' || params.filter === 'Custom') {
+        setDateFilter(params.filter as any);
+      }
+    }
+  }, [params.division, params.filter, isAdmin]);
+
+  // Receipt Modal State
+  const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(null);
+  const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
+
   // Add Collection State
   const [isAddModalVisible, setAddModalVisible] = useState(false);
   const [customerSearch, setCustomerSearch] = useState('');
   const [newCustomerId, setNewCustomerId] = useState('');
+  const [newLoanId, setNewLoanId] = useState('');
   const [newAmount, setNewAmount] = useState('');
   const [newPaymentMethod, setNewPaymentMethod] = useState('Cash');
   const [newDivision, setNewDivision] = useState('DIV1');
@@ -117,10 +143,10 @@ export default function CollectionsScreen() {
   });
 
   const handleDayPress = (day: number) => {
-    const d = new Date(currentMonthDate.getFullYear(), currentMonthDate.getMonth(), day);
-    const offset = d.getTimezoneOffset() * 60000;
-    const localDate = new Date(d.getTime() - offset);
-    setCustomDate(localDate.toISOString().split('T')[0]);
+    const year = currentMonthDate.getFullYear();
+    const month = String(currentMonthDate.getMonth() + 1).padStart(2, '0');
+    const dayStr = String(day).padStart(2, '0');
+    setCustomDate(`${year}-${month}-${dayStr}`);
     setDateFilter('Custom');
     setDatePickerVisible(false);
   };
@@ -140,35 +166,128 @@ export default function CollectionsScreen() {
   const blanks = Array.from({ length: firstDay }, (_, i) => i);
   const monthName = currentMonthDate.toLocaleString('default', { month: 'long', year: 'numeric' });
 
-  const getSelectedDateString = () => {
-    if (dateFilter === 'Custom') return customDate;
-    const d = new Date();
-    if (dateFilter === 'Yesterday') d.setDate(d.getDate() - 1);
-    return d.toISOString().split('T')[0];
+  const getLocalDateString = (d: Date = new Date()) => {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   };
 
-  const getDisplayDateString = () => {
-    if (dateFilter === 'Custom') return customDate;
+  const getTodayDateStr = () => getLocalDateString(new Date());
+
+  const getYesterdayDateStr = () => {
     const d = new Date();
-    if (dateFilter === 'Yesterday') d.setDate(d.getDate() - 1);
-    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    d.setDate(d.getDate() - 1);
+    return getLocalDateString(d);
+  };
+
+  const isDateMatch = (colDate: any, targetDate: string) => {
+    if (!colDate || !targetDate) return false;
+    const str = String(colDate).trim();
+    return str === targetDate || str.startsWith(targetDate);
+  };
+
+  const getSelectedDateString = () => {
+    if (dateFilter === 'Custom') return customDate;
+    if (dateFilter === 'Yesterday') return getYesterdayDateStr();
+    return getTodayDateStr();
+  };
+
+  const getPillDateString = (dateStr: string) => {
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      const year = parseInt(parts[0], 10);
+      const month = parseInt(parts[1], 10) - 1;
+      const day = parseInt(parts[2], 10);
+      const d = new Date(year, month, day);
+      return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    }
+    return dateStr;
+  };
+
+  const getDashedDateString = (dateStr: string) => {
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      return `${parts[2]}-${parts[1]}-${parts[0]}`;
+    }
+    return dateStr;
   };
 
   const selectedDateStr = getSelectedDateString();
-  const displayDateStr = getDisplayDateString();
+  const displayPillDate = getPillDateString(selectedDateStr);
+  const dashDateStr = getDashedDateString(selectedDateStr);
 
-  const filteredCollections = collections.filter((c: any) => {
+  const formatDisplayDate = (dStr: any) => {
+    if (!dStr || dStr === '0000-00-00' || String(dStr).includes('NaN')) return '';
+    const cleanStr = String(dStr).split('T')[0].split(' ')[0].trim();
+    const parts = cleanStr.split('-');
+    if (parts.length === 3) {
+      const year = parseInt(parts[0], 10);
+      const month = parseInt(parts[1], 10) - 1;
+      const day = parseInt(parts[2], 10);
+      if (!isNaN(year) && !isNaN(month) && !isNaN(day)) {
+        const d = new Date(year, month, day);
+        return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      }
+    }
+    return String(dStr);
+  };
+
+  const empDivision = user?.division || (user?.divisionId === 2 ? 'DIV2' : 'DIV1');
+
+  const isEmpDivisionMatch = (custDiv: any, custDivId?: any) => {
+    const sDiv = String(custDiv || '').trim();
+    const sId = String(custDivId || '').trim();
+    if (empDivision === 'DIV1') {
+      return sDiv === 'DIV1' || sDiv === 'Division 1' || sId === '1';
+    }
+    if (empDivision === 'DIV2') {
+      return sDiv === 'DIV2' || sDiv === 'Division 2' || sId === '2';
+    }
+    return sDiv === empDivision;
+  };
+
+  const empScopedCollections = collections.filter((c: any) => {
+    if (isAdmin) return true;
+    return isEmpDivisionMatch(c.division || c.divisionName, c.divisionId);
+  });
+
+  const empTodaysTotal = empScopedCollections
+    .filter((c: any) => isDateMatch(c.collectionDate, getTodayDateStr()))
+    .reduce((sum: number, c: any) => sum + Number(c.amount || 0), 0);
+  const empYesterdaysTotal = empScopedCollections
+    .filter((c: any) => isDateMatch(c.collectionDate, getYesterdayDateStr()))
+    .reduce((sum: number, c: any) => sum + Number(c.amount || 0), 0);
+  const empGrandTotal = empScopedCollections.reduce((sum: number, c: any) => sum + Number(c.amount || 0), 0);
+
+  const filteredCollections = empScopedCollections.filter((c: any) => {
     const matchesSearch = 
       String(c.customerId || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       String(c.customerName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       String(c.collectionId || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(c.receiptNumber || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(c.loanNumber || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       String(c.employeeName || '').toLowerCase().includes(searchQuery.toLowerCase());
     
     const matchesDivision = !selectedDivision || 
       c.division === selectedDivision ||
       (selectedDivision === 'DIV1' && (c.division === 'Division 1' || String(c.divisionId) === '1')) ||
       (selectedDivision === 'DIV2' && (c.division === 'Division 2' || String(c.divisionId) === '2'));
-    const matchesDate = c.collectionDate === selectedDateStr;
+    
+    let matchesDate = true;
+    if (!isAdmin) {
+      if (dateFilter === 'Today') {
+        matchesDate = isDateMatch(c.collectionDate, getTodayDateStr());
+      } else if (dateFilter === 'Yesterday') {
+        matchesDate = isDateMatch(c.collectionDate, getYesterdayDateStr());
+      } else if (dateFilter === 'Custom') {
+        matchesDate = isDateMatch(c.collectionDate, customDate);
+      } else {
+        matchesDate = isDateMatch(c.collectionDate, getTodayDateStr());
+      }
+    } else {
+      matchesDate = isDateMatch(c.collectionDate, selectedDateStr);
+    }
     
     return matchesSearch && matchesDivision && matchesDate;
   });
@@ -232,6 +351,32 @@ export default function CollectionsScreen() {
     }
   };
 
+  // Active loans for new customer in Add Modal
+  const activeLoansForNewCustomer = React.useMemo(() => {
+    if (!newCustomerId) return [];
+    const cust = customers.find((c: any) => c.customerId === newCustomerId || String(c.id) === String(newCustomerId));
+    if (!cust) return [];
+    const cId = String(cust.id || '');
+    const cRawId = String(cust.rawId || '');
+    const cCode = String(cust.customerId || '');
+    return (loans || []).filter((l: any) => {
+      const match = String(l.customerId) === cId || String(l.customerId) === cRawId || String(l.customerId) === cCode || String(l.customerCode) === cId || String(l.customerCode) === cCode;
+      return match && (l.status === 'Active' || l.status === 'Overdue') && Number(l.remainingBalance || 0) > 0;
+    });
+  }, [newCustomerId, customers, loans]);
+
+  useEffect(() => {
+    if (activeLoansForNewCustomer.length > 0) {
+      const firstLoan = activeLoansForNewCustomer[0];
+      setNewLoanId(String(firstLoan.rawId || firstLoan.id));
+      if (firstLoan.installmentAmount && Number(firstLoan.installmentAmount) > 0) {
+        setNewAmount(String(firstLoan.installmentAmount));
+      }
+    } else {
+      setNewLoanId('');
+    }
+  }, [activeLoansForNewCustomer]);
+
   const handleAddCollection = async () => {
     if (!newCustomerId || !newAmount) {
       Alert.alert('Error', 'Please fill in all required fields.');
@@ -240,13 +385,15 @@ export default function CollectionsScreen() {
 
     setIsSubmitting(true);
     try {
-      const nowIST = new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' });
-      const istDate = new Date(nowIST);
-      const formattedDate = istDate.getFullYear() + '-' + String(istDate.getMonth() + 1).padStart(2, '0') + '-' + String(istDate.getDate()).padStart(2, '0');
-      const formattedTime = String(istDate.getHours()).padStart(2, '0') + ':' + String(istDate.getMinutes()).padStart(2, '0') + ':' + String(istDate.getSeconds()).padStart(2, '0');
+      const now = new Date();
+      const formattedDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const formattedTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+      const chosenLoan = activeLoansForNewCustomer.find((l: any) => String(l.rawId || l.id) === String(newLoanId)) || activeLoansForNewCustomer[0];
 
       const result = await createCollectionApi({
         customerId: newCustomerId,
+        loanId: chosenLoan ? (chosenLoan.rawId || chosenLoan.id) : undefined,
         amount: newAmount,
         paymentMethod: newPaymentMethod,
         division: newDivision,
@@ -259,9 +406,28 @@ export default function CollectionsScreen() {
       if (result?.success) {
         Alert.alert('Success', 'Collection added successfully!');
         setAddModalVisible(false);
+        const chosenCust = customers.find((c: any) => c.customerId === newCustomerId || String(c.id) === String(newCustomerId));
+        const respData = result.data || {};
+        const newRec: ReceiptData = {
+          receiptNumber: respData.receiptNumber || `REC-${Date.now()}`,
+          collectionId: respData.collectionId,
+          customerName: chosenCust?.name || respData.customerName || 'Customer',
+          customerId: newCustomerId,
+          loanNumber: respData.loanNumber || chosenLoan?.loanNumber || (chosenLoan ? `LN-${chosenLoan.id}` : 'Primary Loan'),
+          loanId: chosenLoan ? (chosenLoan.rawId || chosenLoan.id) : null,
+          amount: Number(newAmount),
+          paymentMethod: newPaymentMethod,
+          collectionDate: respData.collectionDate || formattedDate,
+          collectionTime: respData.collectionTime || formattedTime,
+          employeeName: user?.name || 'Employee',
+          division: newDivision
+        };
         setNewCustomerId('');
+        setNewLoanId('');
         setNewAmount('');
-        refreshAllData();
+        await refreshAllData();
+        setSelectedReceipt(newRec);
+        setIsReceiptModalOpen(true);
       } else {
         Alert.alert('Error', result?.message || 'Failed to add collection.');
       }
@@ -273,92 +439,195 @@ export default function CollectionsScreen() {
     }
   };
 
+  const handleRowPress = (item: any) => {
+    const rawDate = item.collectionDate || (item.createdAt ? String(item.createdAt).split(' ')[0] : '');
+    const rawTime = item.collectionTime || (item.createdAt ? String(item.createdAt).split(' ')[1] : '');
+    const r: ReceiptData = {
+      receiptNumber: item.receiptNumber || item.collectionId || `REC-${item.id}`,
+      collectionId: item.collectionId,
+      customerName: item.customerName || `Customer #${item.customerId}`,
+      customerId: item.customerCode || item.customerId,
+      loanNumber: item.loanNumber || (item.loanId ? `LN-${item.loanId}` : undefined),
+      loanId: item.loanId,
+      amount: Number(item.amount || 0),
+      paymentMethod: item.paymentMethod || 'Cash',
+      referenceNumber: item.referenceNumber,
+      notes: item.notes || item.remarks,
+      collectionDate: rawDate,
+      collectionTime: rawTime,
+      employeeName: item.employeeName,
+      division: item.division || item.divisionName
+    };
+    setSelectedReceipt(r);
+    setIsReceiptModalOpen(true);
+  };
+
   const formatTime = (item: any) => {
-    const ts = item.createdAt || item.created_at || item.timestamp;
-    if (ts) {
-      try {
-        const d = new Date(ts);
-        if (!isNaN(d.getTime())) {
-          return d.toLocaleTimeString('en-IN', { 
-            hour: 'numeric', 
-            minute: '2-digit', 
-            hour12: true,
-            timeZone: 'Asia/Kolkata'
-          });
-        }
-      } catch (e) {}
-    }
-    
-    if (item.collectionTime) {
-      const parts = item.collectionTime.split(':');
+    const t = item.collectionTime || item.collection_time;
+    if (t && !String(t).includes('NaN')) {
+      const clean = String(t).trim();
+      if (clean.toLowerCase().includes('am') || clean.toLowerCase().includes('pm')) {
+        return clean;
+      }
+      const parts = clean.split(':');
       if (parts.length >= 2) {
         let hour = parseInt(parts[0], 10);
-        const minute = parts[1];
-        const ampm = hour >= 12 ? 'PM' : 'AM';
-        hour = hour % 12;
-        hour = hour ? hour : 12;
-        return `${hour}:${minute} ${ampm}`;
+        const minute = parts[1].padStart(2, '0');
+        if (!isNaN(hour)) {
+          const ampm = hour >= 12 ? 'PM' : 'AM';
+          hour = hour % 12;
+          hour = hour ? hour : 12;
+          return `${String(hour).padStart(2, '0')}:${minute} ${ampm}`;
+        }
       }
-      return item.collectionTime;
+      return clean;
     }
-    return null;
+
+    const ts = item.createdAt || item.created_at || item.timestamp;
+    if (ts) {
+      const timePart = String(ts).split(' ')[1] || String(ts).split('T')[1];
+      if (timePart) {
+        const parts = timePart.split(':');
+        if (parts.length >= 2) {
+          let hour = parseInt(parts[0], 10);
+          const minute = parts[1].padStart(2, '0');
+          if (!isNaN(hour)) {
+            const ampm = hour >= 12 ? 'PM' : 'AM';
+            hour = hour % 12;
+            hour = hour ? hour : 12;
+            return `${String(hour).padStart(2, '0')}:${minute} ${ampm}`;
+          }
+        }
+      }
+    }
+    return '';
   };
 
   const renderItem = ({ item }: { item: any }) => {
-    const timeStr = formatTime(item);
+    const divName = item.division || item.divisionName || '';
+    const divBadge = divName.toUpperCase().includes('2') ? 'DIV2' : 'DIV1';
+    const collectorName = item.employeeName || user?.name || 'Kavi';
+    const formattedDate = formatDisplayDate(item.collectionDate || (item.createdAt ? String(item.createdAt).split(' ')[0] : ''));
+    const timeText = formatTime(item);
+
+    if (!isAdmin) {
+      const recNumber = item.receiptNumber || item.collectionId || `SRF-REC-${String(item.id || item.rawId || '0000').padStart(4, '0')}`;
+      const remarksText = item.remarks || item.notes || 'Daily Collection';
+      const payMethod = (item.paymentMethod || 'Cash').toUpperCase();
+
+      return (
+        <TouchableOpacity 
+          style={styles.empColCard}
+          activeOpacity={0.88}
+          onPress={() => handleRowPress(item)}
+        >
+          {/* Card Header: Receipt # + Division */}
+          <View style={styles.empColHeader}>
+            <Text style={styles.empColReceiptNumber}>{recNumber}</Text>
+            <View style={styles.empColDivBadge}>
+              <Text style={styles.empColDivBadgeText}>{divBadge}</Text>
+            </View>
+          </View>
+
+          {/* Customer Name & Loan */}
+          <Text style={styles.empColCustomerName}>{item.customerName || `Customer #${item.customerId}`}</Text>
+          <Text style={styles.empColLoanText}>Loan:  {item.loanNumber || ''}</Text>
+
+          {/* Amount Collected & Date/Method */}
+          <View style={styles.empColAmountRow}>
+            <View>
+              <Text style={styles.empColAmountLabel}>Amount Collected</Text>
+              <Text style={styles.empColAmountValue}>{formatCurrency(item.amount)}</Text>
+            </View>
+
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.empColDateText}>
+                {formattedDate}{timeText ? ` • ${timeText}` : ''}
+              </Text>
+              <Text style={styles.empColMethodText}>{payMethod}</Text>
+            </View>
+          </View>
+
+          {/* Remarks Box */}
+          <View style={styles.empColRemarksBox}>
+            <Text style={styles.empColRemarksText}>"{remarksText}"</Text>
+          </View>
+
+          {/* Card Footer: Collector + Edit Button */}
+          <View style={styles.empColFooter}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Feather name="user" size={13} color="#2563EB" style={{ marginRight: 5 }} />
+              <Text style={styles.empColCollectorName}>{collectorName}</Text>
+            </View>
+
+            <TouchableOpacity 
+              style={styles.empColEditBtn}
+              onPress={() => handleEditPress(item)}
+              activeOpacity={0.8}
+            >
+              <Feather name="edit-2" size={12} color="#2563EB" style={{ marginRight: 4 }} />
+              <Text style={styles.empColEditBtnText}>Edit</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      );
+    }
+
+    const collectorText = item.employeeId ? `Collected by ${collectorName} (${item.employeeId})` : `Collected by ${collectorName}`;
+
     return (
-      <View style={styles.card}>
-        <View style={styles.cardTopRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.customerName}>{item.customerName || item.customerId}</Text>
-            <View style={styles.pillRow}>
-              <View style={styles.idPill}>
-                <Text style={styles.idPillText}>{item.customerId}</Text>
-              </View>
-              <View style={styles.divPill}>
-                <Text style={styles.divPillText}>{item.division || 'Division 1'}</Text>
-              </View>
-            </View>
-          </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text style={styles.amount}>{formatCurrency(item.amount)}</Text>
-            <View style={styles.paymentPill}>
-              <Text style={styles.paymentPillText}>{item.paymentMethod || 'UPI'}</Text>
-            </View>
-          </View>
+      <TouchableOpacity 
+        style={styles.itemCard}
+        activeOpacity={0.85}
+        onPress={() => handleRowPress(item)}
+      >
+        <View style={styles.itemTopRow}>
+          <Text style={styles.itemCustomerName}>{item.customerName || `Customer #${item.customerId}`}</Text>
+          <Text style={styles.itemAmount}>{formatCurrency(item.amount)}</Text>
         </View>
-        
-        <View style={styles.cardDivider} />
-        
-        <View style={styles.cardBottomRow}>
-          <View>
-            <Text style={styles.collectedBy}>Collected by <Text style={styles.boldText}>{item.employeeName || 'Unknown Agent'}</Text></Text>
-            <Text style={styles.empId}>{item.employeeId || 'EMP001'}</Text>
-          </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            {timeStr ? (
-              <View style={styles.timeRow}>
-                <Feather name="clock" size={12} color="#EF4444" style={{marginRight: 4}} />
-                <Text style={styles.timeText}>{timeStr}</Text>
-              </View>
+
+        <View style={styles.itemIdRow}>
+          <Text style={styles.itemIdText}>ID:  {item.customerCode || item.customerId}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {formattedDate ? (
+              <Text style={{ fontSize: 11, color: '#6B7280', fontWeight: '500' }}>
+                {formattedDate}{timeText ? ` • ${timeText}` : ''}
+              </Text>
             ) : null}
-            <Text style={styles.dateText}>{item.collectionDate}</Text>
+            <View style={styles.itemDivBadge}>
+              <Text style={styles.itemDivBadgeText}>{divBadge}</Text>
+            </View>
           </View>
         </View>
 
-        {isAdmin && (
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12, gap: 8 }}>
-            <TouchableOpacity style={styles.removeBtn} onPress={() => handleDeleteCollection(item)}>
-              <Feather name="trash-2" size={12} color="#EF4444" style={{marginRight: 4}} />
-              <Text style={styles.removeBtnText}>Delete</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.editBtn} onPress={() => handleEditPress(item)}>
-              <Feather name="edit-2" size={12} color="#374151" style={{marginRight: 4}} />
-              <Text style={styles.editBtnText}>Edit</Text>
-            </TouchableOpacity>
+        <View style={styles.itemDivider} />
+
+        <View style={styles.itemBottomRow}>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text style={styles.itemPaymentMethod}>{item.paymentMethod || 'Cash'}</Text>
+            <Text style={styles.itemCollectedBy} numberOfLines={1}>{collectorText}</Text>
           </View>
-        )}
-      </View>
+
+          {isAdmin && (
+            <View style={styles.itemActionGroup}>
+              <TouchableOpacity 
+                style={styles.itemEditBtn} 
+                onPress={() => handleEditPress(item)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Feather name="edit-2" size={15} color="#2563EB" />
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.itemDeleteBtn} 
+                onPress={() => handleDeleteCollection(item)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Feather name="trash-2" size={15} color="#EF4444" />
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      </TouchableOpacity>
     );
   };
 
@@ -366,90 +635,214 @@ export default function CollectionsScreen() {
     <View style={styles.container}>
       <FlatList
         ListHeaderComponent={
-          <>
-            <View style={styles.header}>
-              <Text style={styles.pageTitle}>Collections</Text>
-              <Text style={styles.pageSubtitle}>View and monitor customer collections.</Text>
-            </View>
+          <View style={styles.headerContainer}>
+            {!isAdmin ? (
+              /* ========================================================================= */
+              /* EMPLOYEE COLLECTIONS HEADER (Screenshot 2)                               */
+              /* ========================================================================= */
+              <>
+                <View style={styles.empSummaryRow}>
+                  <TouchableOpacity 
+                    style={[styles.empSummaryBox, dateFilter === 'Today' && styles.empSummaryBoxActive]}
+                    onPress={() => setDateFilter('Today')}
+                    activeOpacity={0.8}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <Text style={[styles.empSummaryLabel, dateFilter === 'Today' && styles.empSummaryLabelActive]}>Today's Total:</Text>
+                      {dateFilter === 'Today' && (
+                        <View style={styles.empActiveTag}>
+                          <Text style={styles.empActiveTagText}>Active</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.empSummaryValue}>₹{empTodaysTotal.toLocaleString('en-IN')}</Text>
+                  </TouchableOpacity>
 
-            <View style={styles.dateFilters}>
-              <TouchableOpacity style={[styles.dateBtn, dateFilter === 'Today' && styles.dateBtnActive]} onPress={() => setDateFilter('Today')}>
-                <Text style={[styles.dateBtnText, dateFilter === 'Today' && styles.dateBtnTextActive]}>Today</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.dateBtn, dateFilter === 'Yesterday' && styles.dateBtnActive]} onPress={() => setDateFilter('Yesterday')}>
-                <Text style={[styles.dateBtnText, dateFilter === 'Yesterday' && styles.dateBtnTextActive]}>Yesterday</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.dateBtn, dateFilter === 'Custom' && styles.dateBtnActive]} onPress={() => setDatePickerVisible(true)}>
-                <Text style={[styles.dateBtnText, dateFilter === 'Custom' && styles.dateBtnTextActive]}>Select Date</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.viewingDateRow}>
-              <Feather name="calendar" size={14} color="#3B82F6" />
-              <Text style={styles.viewingDateText}>Viewing collections for: <Text style={styles.boldDateText}>{displayDateStr}</Text></Text>
-              
-              <View style={{flex: 1}} />
-              {user?.role === 'admin' && (
-                <TouchableOpacity style={styles.exportBtn} onPress={handleExport}>
-                  <Feather name="download" size={14} color="#059669" style={{marginRight: 4}} />
-                  <Text style={styles.exportBtnText}>Export</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            <View style={styles.summaryCard}>
-              <View style={styles.summaryTopRow}>
-                <View>
-                  <Text style={styles.summaryLabel}>
-                    {dateFilter === 'Today' ? "TODAY'S COLLECTION" : dateFilter === 'Yesterday' ? "YESTERDAY'S COLLECTION" : "TOTAL COLLECTION"}
-                  </Text>
-                  <Text style={styles.summaryValue}>{formatCurrency(totalAmount)}</Text>
+                  <TouchableOpacity 
+                    style={[styles.empSummaryBox, (dateFilter === 'Yesterday' || dateFilter === 'Custom') && styles.empSummaryBoxActive]}
+                    onPress={() => {
+                      if (dateFilter === 'Custom') {
+                        setDatePickerVisible(true);
+                      } else {
+                        setDateFilter('Yesterday');
+                      }
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <Text style={[styles.empSummaryLabel, (dateFilter === 'Yesterday' || dateFilter === 'Custom') && styles.empSummaryLabelActive]}>
+                        {dateFilter === 'Custom' ? 'Selected Date:' : "Yesterday's Total:"}
+                      </Text>
+                      {(dateFilter === 'Yesterday' || dateFilter === 'Custom') && (
+                        <View style={styles.empActiveTag}>
+                          <Text style={styles.empActiveTagText}>Active</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.empSummaryValue}>
+                      ₹{(dateFilter === 'Custom' ? totalAmount : empYesterdaysTotal).toLocaleString('en-IN')}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
-                <TouchableOpacity style={styles.collectionsBtn}>
-                  <MaterialIcons name="receipt-long" size={16} color="#3B82F6" style={{marginRight: 6}} />
-                  <Text style={styles.collectionsBtnText}>Collections <Text style={styles.collectionsBtnCount}>{collectionCount}</Text></Text>
-                </TouchableOpacity>
-              </View>
-            </View>
 
-            <View style={styles.searchContainer}>
-              <Feather name="search" size={18} color="#9CA3AF" style={styles.searchIcon} />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search customer or employee"
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-              />
-            </View>
+                <View style={styles.empFilterCard}>
+                  <View style={styles.searchBar}>
+                    <Feather name="search" size={16} color="#2563EB" style={{ marginRight: 8 }} />
+                    <TextInput
+                      style={styles.searchInput}
+                      placeholder="Search customer or loan..."
+                      placeholderTextColor="#9CA3AF"
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                    />
+                  </View>
 
-            {isAdmin && (
-              <View style={styles.divisionRow}>
-                <TouchableOpacity 
-                  style={[styles.divBtn, !selectedDivision && styles.divBtnActive]}
-                  onPress={() => setSelectedDivision(null)}
-                >
-                  <Text style={[styles.divBtnText, !selectedDivision && styles.divBtnTextActive]}>All</Text>
-                </TouchableOpacity>
-                <TouchableOpacity 
-                  style={[styles.divBtn, selectedDivision === 'DIV1' && styles.divBtnActive]}
-                  onPress={() => setSelectedDivision('DIV1')}
-                >
-                  <Text style={[styles.divBtnText, selectedDivision === 'DIV1' && styles.divBtnTextActive]}>Division 1</Text>
-                </TouchableOpacity>
-                <TouchableOpacity 
-                  style={[styles.divBtn, selectedDivision === 'DIV2' && styles.divBtnActive]}
-                  onPress={() => setSelectedDivision('DIV2')}
-                >
-                  <Text style={[styles.divBtnText, selectedDivision === 'DIV2' && styles.divBtnTextActive]}>Division 2</Text>
-                </TouchableOpacity>
-              </View>
+                  <View style={styles.empPillsRow}>
+                    {(['Today', 'Yesterday'] as const).map((mode) => {
+                      const active = dateFilter === mode;
+                      return (
+                        <TouchableOpacity
+                          key={mode}
+                          style={[styles.empPillBtn, active && styles.empPillBtnActive]}
+                          onPress={() => setDateFilter(mode)}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={[styles.empPillBtnText, active && styles.empPillBtnTextActive]}>
+                            {mode}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <TouchableOpacity
+                    style={[styles.empDateInputBtn, dateFilter === 'Custom' && styles.empDateInputBtnActive]}
+                    onPress={() => setDatePickerVisible(true)}
+                    activeOpacity={0.7}
+                  >
+                    <Feather name="calendar" size={15} color={dateFilter === 'Custom' ? '#2563EB' : '#4B5563'} style={{ marginRight: 8 }} />
+                    <Text style={[styles.empDateInputText, dateFilter === 'Custom' && styles.empDateInputTextActive]}>
+                      Select Date: <Text style={{ fontWeight: '800', color: dateFilter === 'Custom' ? '#2563EB' : '#111827' }}>{dateFilter === 'Custom' ? dashDateStr : 'Choose date'}</Text>
+                    </Text>
+                    <Feather name="calendar" size={15} color={dateFilter === 'Custom' ? '#2563EB' : '#9CA3AF'} style={{ marginLeft: 'auto' }} />
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              /* ========================================================================= */
+              /* ADMIN COLLECTIONS HEADER                                                 */
+              /* ========================================================================= */
+              <>
+                {/* Card 1: Viewing Collections For */}
+                <View style={styles.dateFilterCard}>
+                  <View style={styles.viewingHeaderRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Feather name="calendar" size={16} color="#2563EB" style={{ marginRight: 8 }} />
+                      <Text style={styles.viewingTitle}>VIEWING COLLECTIONS FOR:</Text>
+                    </View>
+                    <View style={styles.viewingDateBadge}>
+                      <Text style={styles.viewingDateBadgeText}>{displayPillDate}</Text>
+                    </View>
+                  </View>
+
+                  {/* Today / Yesterday buttons (Admin side) */}
+                  <View style={styles.quickDateRow}>
+                    <TouchableOpacity 
+                      style={[styles.quickDateBtn, dateFilter === 'Today' && styles.quickDateBtnActive]} 
+                      onPress={() => setDateFilter('Today')}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.quickDateBtnText, dateFilter === 'Today' && styles.quickDateBtnTextActive]}>Today</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity 
+                      style={[styles.quickDateBtn, dateFilter === 'Yesterday' && styles.quickDateBtnActive]} 
+                      onPress={() => setDateFilter('Yesterday')}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.quickDateBtnText, dateFilter === 'Yesterday' && styles.quickDateBtnTextActive]}>Yesterday</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Select Date input row */}
+                  <TouchableOpacity 
+                    style={[styles.selectDateInput, dateFilter === 'Custom' && styles.selectDateInputActive]} 
+                    onPress={() => setDatePickerVisible(true)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.selectDateLabel}>
+                      Select Date: <Text style={[styles.selectDateValue, dateFilter === 'Custom' && styles.selectDateValueActive]}>{dashDateStr}</Text>
+                    </Text>
+                    <Feather name="calendar" size={16} color={dateFilter === 'Custom' ? '#2563EB' : '#6B7280'} />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Card 2: Summary Card (Deep Indigo Solid Card) */}
+                <View style={styles.todaySummaryCard}>
+                  <Text style={styles.summaryTitle}>
+                    {dateFilter === 'Today' 
+                      ? "TODAY'S COLLECTION" 
+                      : dateFilter === 'Yesterday' 
+                      ? "YESTERDAY'S COLLECTION" 
+                      : "COLLECTION SUMMARY"}
+                  </Text>
+                  <Text style={styles.summaryAmount}>{formatCurrency(totalAmount)}</Text>
+                </View>
+
+                {/* Card 3: Search & Division Filter Card */}
+                <View style={styles.searchFilterCard}>
+                  {/* Search Bar */}
+                  <View style={styles.searchBar}>
+                    <Feather name="search" size={16} color="#2563EB" style={{ marginRight: 8 }} />
+                    <TextInput
+                      style={styles.searchInput}
+                      placeholder="Search customer or employee (name, ID)..."
+                      placeholderTextColor="#9CA3AF"
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                    />
+                  </View>
+
+                  {/* Division Filter */}
+                  <View style={styles.divisionRow}>
+                    <View style={styles.divisionLabelRow}>
+                      <Feather name="sliders" size={15} color="#2563EB" style={{ marginRight: 6 }} />
+                      <Text style={styles.divisionLabel}>Division:</Text>
+                    </View>
+
+                    <View style={styles.divisionPillCapsule}>
+                      <TouchableOpacity 
+                        style={[styles.divPillItem, !selectedDivision && styles.divPillItemActive]}
+                        onPress={() => setSelectedDivision(null)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.divPillItemText, !selectedDivision && styles.divPillItemTextActive]}>All</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity 
+                        style={[styles.divPillItem, selectedDivision === 'DIV1' && styles.divPillItemActive]}
+                        onPress={() => setSelectedDivision('DIV1')}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.divPillItemText, selectedDivision === 'DIV1' && styles.divPillItemTextActive]}>Division 1</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity 
+                        style={[styles.divPillItem, selectedDivision === 'DIV2' && styles.divPillItemActive]}
+                        onPress={() => setSelectedDivision('DIV2')}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.divPillItemText, selectedDivision === 'DIV2' && styles.divPillItemTextActive]}>Division 2</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              </>
             )}
-
-            <Text style={styles.dateHeader}>{displayDateStr.toUpperCase()}</Text>
-          </>
+          </View>
         }
         data={filteredCollections}
-        keyExtractor={(item) => item.id.toString()}
+        keyExtractor={(item) => (item.id || item.rawId || item.collectionId || Math.random()).toString()}
         renderItem={renderItem}
         contentContainerStyle={styles.listContainer}
         onRefresh={handleRefresh}
@@ -463,7 +856,8 @@ export default function CollectionsScreen() {
 
       <TouchableOpacity 
         style={styles.fab} 
-        onPress={() => setAddModalVisible(true)}
+        onPress={() => router.push('/(tabs)/add-collection')}
+        activeOpacity={0.85}
       >
         <Feather name="plus" size={24} color="#FFF" />
       </TouchableOpacity>
@@ -489,8 +883,7 @@ export default function CollectionsScreen() {
                 style={styles.picker}
                 items={[
                   { label: 'Cash', value: 'Cash', color: '#1E293B' },
-                  { label: 'GPay', value: 'GPay', color: '#1E293B' },
-                  { label: 'Daily Collection', value: 'Daily Collection', color: '#1E293B' }
+                  { label: 'GPay', value: 'GPay', color: '#1E293B' }
                 ]}
               />
             </View>
@@ -542,8 +935,35 @@ export default function CollectionsScreen() {
                 ]}
               />
             </View>
+
+            {/* Target Loan Selection if customer has active loans */}
+            {activeLoansForNewCustomer.length > 0 && (
+              <View style={{ marginTop: 12 }}>
+                <Text style={styles.formLabel}>
+                  Select Loan {activeLoansForNewCustomer.length > 1 ? `(${activeLoansForNewCustomer.length} Active Loans)` : ''} *
+                </Text>
+                <View style={styles.pickerWrapperActive}>
+                  <Dropdown
+                    selectedValue={newLoanId}
+                    onValueChange={(val: any) => {
+                      setNewLoanId(val);
+                      const l = activeLoansForNewCustomer.find((loan: any) => String(loan.rawId || loan.id) === String(val));
+                      if (l?.installmentAmount && Number(l.installmentAmount) > 0) {
+                        setNewAmount(String(l.installmentAmount));
+                      }
+                    }}
+                    style={styles.picker}
+                    items={activeLoansForNewCustomer.map((l: any) => ({
+                      label: `Loan #${l.loanNumber || `LN-${l.id}`} • Bal: ₹${l.remainingBalance} (Inst: ₹${l.installmentAmount})`,
+                      value: String(l.rawId || l.id),
+                      color: '#1E293B'
+                    }))}
+                  />
+                </View>
+              </View>
+            )}
             
-            <Text style={styles.formLabel}>Collection Amount (₹) <Text style={styles.reqStar}>*</Text></Text>
+            <Text style={[styles.formLabel, { marginTop: 12 }]}>Collection Amount (₹) <Text style={styles.reqStar}>*</Text></Text>
             <TextInput
               style={styles.modalAmountInput}
               value={newAmount}
@@ -561,8 +981,7 @@ export default function CollectionsScreen() {
                 style={styles.picker}
                 items={[
                   { label: 'Cash', value: 'Cash', color: '#1E293B' },
-                  { label: 'GPay', value: 'GPay', color: '#1E293B' },
-                  { label: 'Daily Collection', value: 'Daily Collection', color: '#1E293B' }
+                  { label: 'GPay', value: 'GPay', color: '#1E293B' }
                 ]}
               />
             </View>
@@ -619,6 +1038,13 @@ export default function CollectionsScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Official Receipt Modal */}
+      <ReceiptModal 
+        visible={isReceiptModalOpen}
+        onClose={() => setIsReceiptModalOpen(false)}
+        receipt={selectedReceipt}
+      />
     </View>
   );
 }
@@ -626,290 +1052,221 @@ export default function CollectionsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#F8FAFC',
+  },
+  headerContainer: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  dateFilterCard: {
     backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    marginBottom: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
   },
-  header: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 16,
+  viewingHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
   },
-  pageTitle: {
-    fontSize: 24,
+  viewingTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1F2937',
+    letterSpacing: 0.5,
+  },
+  viewingDateBadge: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  viewingDateBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  quickDateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 12,
+  },
+  quickDateBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: '#F3F4F6',
+  },
+  quickDateBtnActive: {
+    backgroundColor: '#2563EB',
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  quickDateBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#374151',
+  },
+  quickDateBtnTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  selectDateInput: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F3F4F6',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 44,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  selectDateInputActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#93C5FD',
+  },
+  selectDateLabel: {
+    fontSize: 13,
+    color: '#4B5563',
+  },
+  selectDateValue: {
     fontWeight: '700',
     color: '#111827',
   },
-  pageSubtitle: {
-    fontSize: 14,
-    color: '#4B5563',
-    marginTop: 4,
+  selectDateValueActive: {
+    color: '#1D4ED8',
   },
-  dateFilters: {
-    flexDirection: 'row',
-    paddingHorizontal: 20,
-    gap: 12,
-    marginBottom: 16,
-  },
-  dateBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
+  todaySummaryCard: {
+    backgroundColor: '#1E2B7B',
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#374151',
-    backgroundColor: '#FFF',
-  },
-  dateBtnActive: {
-    backgroundColor: '#3B82F6',
-    borderColor: '#3B82F6',
-  },
-  dateBtnText: {
-    fontSize: 13,
-    color: '#374151',
-    fontWeight: '500',
-  },
-  dateBtnTextActive: {
-    color: '#FFF',
-  },
-  viewingDateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    marginBottom: 20,
-  },
-  viewingDateText: {
-    fontSize: 13,
-    color: '#6B7280',
-    marginLeft: 8,
-  },
-  boldDateText: {
-    fontWeight: '700',
-    color: '#3B82F6',
-  },
-  exportBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#34D399',
-  },
-  exportBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#059669',
-  },
-  summaryCard: {
-    backgroundColor: '#FFF',
-    marginHorizontal: 20,
-    borderRadius: 16,
     padding: 20,
+    marginBottom: 14,
+    shadowColor: '#1E2B7B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  summaryTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#93C5FD',
+    letterSpacing: 0.6,
+    marginBottom: 8,
+  },
+  summaryAmount: {
+    fontSize: 34,
+    fontWeight: '900',
+    color: '#00E676',
+    letterSpacing: -0.5,
+  },
+  countBox: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    alignSelf: 'flex-start',
+    marginTop: 14,
+    minWidth: 130,
+  },
+  countBoxLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#BFDBFE',
+  },
+  countBoxValue: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginTop: 2,
+  },
+  searchFilterCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 14,
     borderWidth: 1,
     borderColor: '#E5E7EB',
-    marginBottom: 20,
+    marginBottom: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
   },
-  summaryTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  summaryLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#6B7280',
-    marginBottom: 4,
-  },
-  summaryValue: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#059669',
-  },
-  collectionsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  collectionsBtnText: {
-    fontSize: 12,
-    color: '#1E3A8A',
-    fontWeight: '600',
-  },
-  collectionsBtnCount: {
-    color: '#2563EB',
-    fontWeight: 'bold',
-  },
-  searchContainer: {
+  searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F9FAFB',
-    marginHorizontal: 20,
-    paddingHorizontal: 16,
-    borderRadius: 24,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
-    marginBottom: 20,
-  },
-  searchIcon: {
-    marginRight: 8,
+    borderColor: '#E5E7EB',
+    paddingHorizontal: 12,
+    height: 42,
+    marginBottom: 12,
   },
   searchInput: {
     flex: 1,
-    height: 44,
-    fontSize: 14,
+    fontSize: 13,
+    color: '#111827',
   },
   divisionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    marginBottom: 24,
-    gap: 10,
+    justifyContent: 'space-between',
+  },
+  divisionLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   divisionLabel: {
     fontSize: 13,
-    color: '#4B5563',
-    fontWeight: '500',
+    fontWeight: '800',
+    color: '#1F2937',
   },
-  divBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    backgroundColor: '#FFF',
-  },
-  divBtnActive: {
-    backgroundColor: '#3B82F6',
-    borderColor: '#3B82F6',
-  },
-  divBtnText: {
-    fontSize: 12,
-    color: '#4B5563',
-    fontWeight: '500',
-  },
-  divBtnTextActive: {
-    color: '#FFF',
-  },
-  dateHeader: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#6B7280',
-    paddingHorizontal: 20,
-    marginBottom: 12,
-    letterSpacing: 0.5,
-  },
-  listContainer: {
-    paddingBottom: 80,
-  },
-  card: {
-    backgroundColor: '#FFF',
-    marginHorizontal: 20,
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-  },
-  cardTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: '#F3F4F6',
-    marginBottom: 16,
-  },
-  customerName: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#111827',
-    marginBottom: 8,
-  },
-  pillRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  idPill: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  idPillText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#1D4ED8',
-  },
-  divPill: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  divPillText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#1D4ED8',
-  },
-  amount: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#059669',
-    marginBottom: 8,
-  },
-  paymentPill: {
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 12,
-    paddingVertical: 2,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-  },
-  paymentPillText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#059669',
-  },
-  cardBottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-  },
-  collectedBy: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginBottom: 2,
-  },
-  boldText: {
-    fontWeight: '700',
-    color: '#374151',
-  },
-  empId: {
-    fontSize: 10,
-    color: '#9CA3AF',
-  },
-  timeRow: {
+  divisionPillCapsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
+    backgroundColor: '#F3F4F6',
+    borderRadius: 20,
+    padding: 3,
   },
-  timeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#374151',
+  divPillItem: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
   },
-  dateText: {
-    fontSize: 10,
-    color: '#9CA3AF',
+  divPillItemActive: {
+    backgroundColor: '#2563EB',
+  },
+  divPillItemText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#4B5563',
+  },
+  divPillItemTextActive: {
+    color: '#FFFFFF',
+  },
+  listContainer: {
+    paddingBottom: 90,
   },
   emptyContainer: {
     alignItems: 'center',
@@ -919,6 +1276,114 @@ const styles = StyleSheet.create({
   emptyText: {
     color: '#9CA3AF',
     fontSize: 14,
+  },
+  itemCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    marginHorizontal: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  itemTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  itemCustomerName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  itemAmount: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#059669',
+  },
+  itemIdRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  itemIdText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#6B7280',
+  },
+  itemDivBadge: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  itemDivBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#2563EB',
+  },
+  itemDivider: {
+    height: 1,
+    backgroundColor: '#F3F4F6',
+    marginVertical: 12,
+  },
+  itemBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  itemPaymentMethod: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  itemCollectedBy: {
+    fontSize: 11,
+    color: '#6B7280',
+    marginTop: 2,
+  },
+  itemActionGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  itemEditBtn: {
+    backgroundColor: '#EFF6FF',
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  itemDeleteBtn: {
+    backgroundColor: '#FEF2F2',
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  fab: {
+    position: 'absolute',
+    bottom: 24,
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#2563EB',
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 6,
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
   },
   modalOverlay: {
     flex: 1,
@@ -932,65 +1397,6 @@ const styles = StyleSheet.create({
     padding: 16,
     width: '85%',
     maxWidth: 340,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#111827',
-    marginBottom: 8,
-  },
-  modalSubtitle: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginBottom: 16,
-  },
-  modalInput: {
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
-    marginBottom: 24,
-  },
-  modalBtnRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 12,
-  },
-  modalBtnCancel: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-  },
-  modalBtnCancelText: {
-    color: '#4B5563',
-    fontWeight: '600',
-  },
-  modalBtnApply: {
-    backgroundColor: '#3B82F6',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-  },
-  modalBtnApplyText: {
-    color: '#FFF',
-    fontWeight: '600',
-  },
-  fab: {
-    position: 'absolute',
-    bottom: 24,
-    alignSelf: 'center',
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#3B82F6',
-    justifyContent: 'center',
-    alignItems: 'center',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.27,
-    shadowRadius: 4.65,
   },
   addModalContent: {
     backgroundColor: '#FFF',
@@ -1221,5 +1627,238 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: '#374151',
-  }
+  },
+
+  /* EMPLOYEE COLLECTIONS STYLES (Screenshot 2) */
+  empSummaryRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 14,
+  },
+  empSummaryBox: {
+    flex: 1,
+    backgroundColor: '#EEF2FF',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1.5,
+    borderColor: '#E0E7FF',
+  },
+  empSummaryBoxActive: {
+    backgroundColor: '#E0E7FF',
+    borderColor: '#2563EB',
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  empSummaryLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4B5563',
+    marginBottom: 2,
+  },
+  empSummaryLabelActive: {
+    color: '#1D4ED8',
+    fontWeight: '800',
+  },
+  empActiveTag: {
+    backgroundColor: '#DBEAFE',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+  },
+  empActiveTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#1D4ED8',
+    textTransform: 'uppercase',
+  },
+  empSummaryValue: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#1E40AF',
+  },
+  empFilterCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    marginBottom: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  empPillsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 10,
+  },
+  empPillBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+  },
+  empPillBtnActive: {
+    backgroundColor: '#2563EB',
+    borderColor: '#2563EB',
+  },
+  empPillBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#374151',
+  },
+  empPillBtnTextActive: {
+    color: '#FFFFFF',
+  },
+  empDateInputBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  empDateInputBtnActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#EFF6FF',
+  },
+  empDateInputText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  empDateInputTextActive: {
+    color: '#1D4ED8',
+    fontWeight: '700',
+  },
+  empColCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    marginHorizontal: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  empColHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  empColReceiptNumber: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#2563EB',
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+  },
+  empColDivBadge: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+  },
+  empColDivBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#2563EB',
+  },
+  empColCustomerName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  empColLoanText: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 2,
+    marginBottom: 10,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+  },
+  empColAmountRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F3F4F6',
+    marginBottom: 10,
+  },
+  empColAmountLabel: {
+    fontSize: 11,
+    color: '#6B7280',
+    fontWeight: '500',
+  },
+  empColAmountValue: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#111827',
+    marginTop: 2,
+  },
+  empColDateText: {
+    fontSize: 11,
+    color: '#6B7280',
+    fontWeight: '500',
+    marginBottom: 2,
+  },
+  empColMethodText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#2563EB',
+  },
+  empColRemarksBox: {
+    backgroundColor: '#F9FAFB',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#F3F4F6',
+    marginBottom: 12,
+  },
+  empColRemarksText: {
+    fontSize: 12,
+    fontStyle: 'italic',
+    color: '#6B7280',
+  },
+  empColFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  empColCollectorName: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#4B5563',
+  },
+  empColEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+  },
+  empColEditBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#2563EB',
+  },
 });
