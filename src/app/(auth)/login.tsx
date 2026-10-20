@@ -41,7 +41,7 @@ export default function LoginScreen() {
       console.error('Login error:', error);
       let message = 'An error occurred during login. Please try again.';
       if (error.code === 'ERR_NETWORK' || error.message === 'Network Error' || !error.response) {
-        message = `Cannot reach backend server at ${API_BASE_URL}.\n\nPlease ensure your device is on the same Wi-Fi network and Apache/XAMPP server is active.`;
+        message = `Cannot reach backend server at ${API_BASE_URL}.\n\nPlease check your internet connection and try again.`;
       } else if (error.response?.data?.message) {
         message = error.response.data.message;
       }

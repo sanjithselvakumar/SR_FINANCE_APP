@@ -1,6 +1,11 @@
 import axios from 'axios';
 import * as SecureStore from '@/utils/storage';
 import { Platform } from 'react-native';
+import {
+  isInfinityFreeUrl,
+  getInfinityFreeCookie,
+  BROWSER_USER_AGENT,
+} from '@/utils/infinityfree';
 
 const getBaseUrl = () => {
   const envUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -10,7 +15,7 @@ const getBaseUrl = () => {
     }
     return envUrl;
   }
-  // Production fallback: strictly use HTTPS production backend (never localhost/LAN in production)
+  // Production default: Live InfinityFree Backend
   return 'https://srfinance.infinityfree.io/backend/api/v1';
 };
 
@@ -45,6 +50,7 @@ const postEndpoint = (name: string) => {
 // Request Interceptor
 api.interceptors.request.use(
   async (config) => {
+    // 1. Session token
     try {
       const sessionId = await SecureStore.getItemAsync('sr_finance_session_id');
       if (sessionId) {
@@ -54,6 +60,21 @@ api.interceptors.request.use(
     } catch (error) {
       console.error('Error reading session ID from SecureStore:', error);
     }
+
+    // 2. InfinityFree security bypass (TestCookie & Browser User-Agent)
+    const targetUrl = config.baseURL || API_BASE_URL;
+    if (isInfinityFreeUrl(targetUrl)) {
+      config.headers['User-Agent'] = BROWSER_USER_AGENT;
+      try {
+        const cookie = await getInfinityFreeCookie(targetUrl);
+        if (cookie) {
+          config.headers['Cookie'] = cookie;
+        }
+      } catch (cookieErr) {
+        console.warn('InfinityFree cookie resolution warning:', cookieErr);
+      }
+    }
+
     return config;
   },
   (error) => Promise.reject(error)
@@ -61,21 +82,60 @@ api.interceptors.request.use(
 
 // Response Interceptor
 api.interceptors.response.use(
-  (response) => {
+  async (response) => {
     // Detect HTML responses from hosting providers (e.g. InfinityFree security JS challenge)
-    if (typeof response.data === 'string' && (response.data.includes('aes.js') || response.data.trim().toLowerCase().startsWith('<!doctype html>') || response.data.includes('This site requires Javascript'))) {
-      const err = new Error('Hosting Firewall Error: The server returned a browser JavaScript verification page instead of API JSON. Non-browser API requests are blocked by InfinityFree free tier.');
+    if (
+      typeof response.data === 'string' &&
+      (response.data.includes('aes.js') ||
+        response.data.includes('__test') ||
+        (response.data.trim().toLowerCase().startsWith('<!doctype html>') && !response.config.url?.endsWith('.html')))
+    ) {
+      const targetUrl = response.config.baseURL || API_BASE_URL;
+      if (isInfinityFreeUrl(targetUrl) && !(response.config as any).__isRetried) {
+        console.log('[InfinityFree] Challenge detected, resolving cookie and retrying request...');
+        (response.config as any).__isRetried = true;
+        const newCookie = await getInfinityFreeCookie(targetUrl, true);
+        if (newCookie) {
+          response.config.headers['Cookie'] = newCookie;
+          response.config.headers['User-Agent'] = BROWSER_USER_AGENT;
+          return api.request(response.config);
+        }
+      }
+
+      const err = new Error('Hosting Firewall Error: Server returned HTML challenge.');
       (err as any).isFirewallBlocked = true;
       return Promise.reject(err);
     }
     return response;
   },
   async (error) => {
+    // Auto-retry if InfinityFree returned challenge with error status code (e.g. 403 / 503)
+    if (
+      error.response &&
+      typeof error.response.data === 'string' &&
+      (error.response.data.includes('aes.js') || error.response.data.includes('__test'))
+    ) {
+      const targetUrl = error.config?.baseURL || API_BASE_URL;
+      if (isInfinityFreeUrl(targetUrl) && !error.config?.__isRetried) {
+        console.log('[InfinityFree] Challenge error status detected, retrying with new cookie...');
+        error.config.__isRetried = true;
+        const newCookie = await getInfinityFreeCookie(targetUrl, true);
+        if (newCookie) {
+          error.config.headers['Cookie'] = newCookie;
+          error.config.headers['User-Agent'] = BROWSER_USER_AGENT;
+          return api.request(error.config);
+        }
+      }
+    }
+
     const status = error.response?.status;
-    if (status === 401) {
-      // Clear session
-      await SecureStore.deleteItemAsync('sr_finance_session_id');
-      await SecureStore.deleteItemAsync('sr_finance_user');
+    if (status === 401 && !error.config?.__isRetried) {
+      // Clear session only if real auth failure
+      const msg = error.response?.data?.message?.toLowerCase() || '';
+      if (msg.includes('unauthorized') || msg.includes('session')) {
+        await SecureStore.deleteItemAsync('sr_finance_session_id');
+        await SecureStore.deleteItemAsync('sr_finance_user');
+      }
     }
     return Promise.reject(error);
   }
