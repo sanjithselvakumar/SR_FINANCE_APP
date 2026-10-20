@@ -14,13 +14,13 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://srfinance.infinityfree.io/backend/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://delete-sharon-updating-spectrum.trycloudflare.com/SR_FINANCE_WEB_BE/api/v1"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://srfinance.infinityfree.io/backend/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://delete-sharon-updating-spectrum.trycloudflare.com/SR_FINANCE_WEB_BE/api/v1"
       }
     }
   },
